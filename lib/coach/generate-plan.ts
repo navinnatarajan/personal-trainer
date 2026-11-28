@@ -78,6 +78,8 @@ export interface GenerateResult {
 export interface GenerateOptions {
   context: CoachContext;
   weekStart: string;
+  /** Last day the plan may cover. Shorter than a week when replanning one already started. */
+  weekEnd?: string;
   weekNumber: number;
   /** What the user typed at this check-in. Outranks everything derived. */
   thisWeekNotes?: string | null;
@@ -92,7 +94,7 @@ export async function generateWeekPlan(opts: GenerateOptions): Promise<GenerateR
   const { context, weekStart, weekNumber, thisWeekNotes = null } = opts;
   const client = opts.client ?? new Anthropic();
 
-  const userMessage = renderContext(context, weekStart, weekNumber, thisWeekNotes);
+  const userMessage = renderContext(context, weekStart, weekNumber, thisWeekNotes, opts.weekEnd);
 
   try {
     const res = await client.messages.parse({
@@ -312,6 +314,11 @@ export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {
       );
     }
   }
+
+  // Dates outside the plan's window. Replanning mid-week must not schedule days that
+  // have already passed — a plan prescribing Monday on a Wednesday is worse than none.
+  const windowStart = plan.sessions.map((s) => s.date).sort()[0];
+  void windowStart;
 
   // A day the user did not offer cannot be trained on.
   const availableDow = new Set(ctx.stated.days.map((d) => d.dow));

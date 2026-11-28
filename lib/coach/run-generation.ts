@@ -105,6 +105,8 @@ export async function startGeneration(opts: {
   userId: string;
   weekNumber: number;
   weekStart: string;
+  /** Defaults to a full week. Set explicitly when replanning part of one. */
+  weekEnd?: string;
   notes: string | null;
   /** Injected in tests. */
   db?: SupabaseClient;
@@ -129,7 +131,7 @@ export async function startGeneration(opts: {
       user_id: opts.userId,
       week_number: opts.weekNumber,
       starts_on: opts.weekStart,
-      ends_on: addDays(opts.weekStart, 6),
+      ends_on: opts.weekEnd ?? addDays(opts.weekStart, 6),
       status: "generating",
       generation_started_at: new Date().toISOString(),
       model_used: "claude-opus-5",
@@ -169,6 +171,7 @@ async function runGeneration(opts: {
   userId: string;
   weekNumber: number;
   weekStart: string;
+  weekEnd?: string;
   notes: string | null;
   weekPlanId: string;
   db: SupabaseClient;
@@ -186,6 +189,7 @@ async function runGeneration(opts: {
       generateWeekPlan({
         context,
         weekStart: opts.weekStart,
+        weekEnd: opts.weekEnd,
         weekNumber: opts.weekNumber,
         thisWeekNotes: opts.notes,
         client: opts.anthropic,
@@ -289,6 +293,54 @@ export function nextWeekStart(timezone: string, now = new Date()): string {
   // Monday of the current week if today is Monday, otherwise the coming Monday.
   const daysUntilMonday = dow === 1 ? 0 : 8 - dow;
   return addDays(today, daysUntilMonday);
+}
+
+export interface PlanWindow {
+  start: string;
+  end: string;
+  /** True when replanning a week already under way, so it covers only what is left. */
+  partial: boolean;
+  /** Days the plan actually spans, which is 7 only for a full week. */
+  days: number;
+}
+
+/**
+ * The window a new plan should cover.
+ *
+ * Replanning a week that has already started must cover **today to the end of that week**,
+ * not the following Monday. Always jumping to next Monday leaves a hole: rebuilding on a
+ * Wednesday would delete the current plan and schedule from the following week, so the
+ * remaining days of the week being fixed end up with nothing in them.
+ *
+ * Days already past are simply not planned. They are gone, and a plan that prescribes
+ * Monday on a Wednesday is worse than no plan at all.
+ */
+export function planWindow(
+  timezone: string,
+  existing: { startsOn: string; endsOn: string } | null,
+  now = new Date(),
+): PlanWindow {
+  const today = todayInTimezone(timezone, now);
+
+  // Mid-week replan: keep the week's end, start from today.
+  if (existing && existing.startsOn <= today && today <= existing.endsOn) {
+    return {
+      start: today,
+      end: existing.endsOn,
+      partial: today > existing.startsOn,
+      days: daysBetweenDates(today, existing.endsOn) + 1,
+    };
+  }
+
+  const start = nextWeekStart(timezone, now);
+  return { start, end: addDays(start, 6), partial: false, days: 7 };
+}
+
+function daysBetweenDates(from: string, to: string): number {
+  return Math.round(
+    (new Date(`${to}T00:00:00Z`).getTime() - new Date(`${from}T00:00:00Z`).getTime()) /
+      86_400_000,
+  );
 }
 
 export function addDays(iso: string, days: number): string {

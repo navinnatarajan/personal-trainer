@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addDays, nextWeekStart, sanitiseError } from "./run-generation";
+import { addDays, nextWeekStart, planWindow, sanitiseError } from "./run-generation";
 
 describe("sanitiseError", () => {
   it("redacts an Anthropic key", () => {
@@ -76,5 +76,67 @@ describe("addDays", () => {
 
   it("is a no-op for zero", () => {
     expect(addDays("2026-11-23", 0)).toBe("2026-11-23");
+  });
+});
+
+describe("planWindow", () => {
+  const TZ = "America/New_York";
+
+  it("plans the coming week when nothing is under way", () => {
+    // Saturday 28 Nov -> Mon 30 Nov through Sun 6 Dec.
+    const w = planWindow(TZ, null, new Date("2026-11-28T18:00:00Z"));
+    expect(w).toEqual({ start: "2026-11-30", end: "2026-12-06", partial: false, days: 7 });
+  });
+
+  it("covers today to the week's end when replanning mid-week", () => {
+    // The bug this exists for: rebuilding on Wednesday used to jump to the following
+    // Monday, deleting the current plan and leaving Wed-Sun with nothing in it.
+    const w = planWindow(
+      TZ,
+      { startsOn: "2026-11-30", endsOn: "2026-12-06" },
+      new Date("2026-12-02T18:00:00Z"),
+    );
+    expect(w).toEqual({ start: "2026-12-02", end: "2026-12-06", partial: true, days: 5 });
+  });
+
+  it("is not partial when replanning on the week's first day", () => {
+    const w = planWindow(
+      TZ,
+      { startsOn: "2026-11-30", endsOn: "2026-12-06" },
+      new Date("2026-11-30T18:00:00Z"),
+    );
+    expect(w.partial).toBe(false);
+    expect(w.days).toBe(7);
+  });
+
+  it("leaves a single day when replanning on the last day", () => {
+    const w = planWindow(
+      TZ,
+      { startsOn: "2026-11-30", endsOn: "2026-12-06" },
+      new Date("2026-12-06T18:00:00Z"),
+    );
+    expect(w).toEqual({ start: "2026-12-06", end: "2026-12-06", partial: true, days: 1 });
+  });
+
+  it("plans the next week when the existing one has already ended", () => {
+    const w = planWindow(
+      TZ,
+      { startsOn: "2026-11-16", endsOn: "2026-11-22" },
+      new Date("2026-11-28T18:00:00Z"),
+    );
+    expect(w.start).toBe("2026-11-30");
+    expect(w.partial).toBe(false);
+  });
+
+  it("uses the local date, not UTC, late in the evening", () => {
+    // 22:00 Wednesday in New York is already Thursday in UTC. Using UTC would drop a day
+    // from the window and skip Wednesday entirely.
+    const w = planWindow(
+      TZ,
+      { startsOn: "2026-11-30", endsOn: "2026-12-06" },
+      new Date("2026-12-03T03:00:00Z"),
+    );
+    expect(w.start).toBe("2026-12-02");
+    expect(w.days).toBe(5);
   });
 });

@@ -3,7 +3,7 @@
 import { getUser, createClient } from "@/lib/supabase/server";
 import {
   getGenerationStatus,
-  nextWeekStart,
+  planWindow,
   serviceClient,
   startGeneration,
   type GenerationStatus,
@@ -54,7 +54,7 @@ export async function requestPlan(notes: string): Promise<ActionResult> {
   // about protecting *logged work*, not about the plan being untouchable.
   const { data: active, error: activeError } = await db
     .from("week_plans")
-    .select("id, week_number")
+    .select("id, week_number, starts_on, ends_on")
     .eq("user_id", user.id)
     .eq("status", "active")
     .maybeSingle();
@@ -75,13 +75,22 @@ export async function requestPlan(notes: string): Promise<ActionResult> {
     if (discardError) return { ok: false, error: discardError };
   }
 
-  const weekStart = nextWeekStart(profile.timezone ?? "UTC");
-  const weekNumber = await nextWeekNumber(db, user.id);
+  // Replanning a week already under way covers today to that week's end, not the
+  // following Monday — otherwise rebuilding on a Wednesday deletes the current plan and
+  // schedules from next week, leaving the remaining days with nothing in them.
+  const window = planWindow(
+    profile.timezone ?? "UTC",
+    active ? { startsOn: active.starts_on, endsOn: active.ends_on } : null,
+  );
+
+  // A replanned week keeps its number: it is the same week, re-planned.
+  const weekNumber = active ? active.week_number : await nextWeekNumber(db, user.id);
 
   const { result, work } = await startGeneration({
     userId: user.id,
     weekNumber,
-    weekStart,
+    weekStart: window.start,
+    weekEnd: window.end,
     notes: notes.trim() ? notes.trim() : null,
   });
 
