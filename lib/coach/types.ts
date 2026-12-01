@@ -174,6 +174,19 @@ export interface DatedStatement {
   stillCurrent: boolean;
 }
 
+/**
+ * What the system learned about reading this person, as opposed to what is true about
+ * them. See lib/coach/rules.ts for the distinction from a durable constraint.
+ */
+export interface LearnedRule {
+  id: string;
+  rule: string;
+  rationale: string;
+  origin: "observed" | "correction" | "stated";
+  exerciseName: string | null;
+  priority: number;
+}
+
 export interface EpisodicMemory {
   unmetInstructions: UnmetInstruction[];
   standingAdjustments: StandingAdjustment[];
@@ -181,6 +194,11 @@ export interface EpisodicMemory {
   /** Verbatim notes from the most recent week only. Four weeks of prose invites the model
    *  to recycle its own phrasing and buries the unmet instruction among dozens of lines. */
   lastWeekNotes: Array<{ session: string; exercise: string | null; note: string }>;
+  /**
+   * Accumulated rules, highest priority first. The part of the context that grows with
+   * use — everything else is a snapshot of now.
+   */
+  rules: LearnedRule[];
 }
 
 // ---------------------------------------------------------------------------

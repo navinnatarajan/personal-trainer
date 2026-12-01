@@ -341,6 +341,32 @@ export function renderContext(
   L.push("");
 
   // --- episodic ---
+  // Rules go before the episodic detail: they are the accumulated judgement, and should
+  // frame how everything below is read rather than being an afterthought at the end.
+  if (ctx.episodic.rules.length) {
+    L.push("## What you have learned about this person");
+    L.push(
+      "Written from specific sessions, not assumed. Where these disagree with your general" +
+        " coaching instincts, these win.",
+    );
+    const byOrigin: Array<[string, string]> = [
+      ["correction", "They corrected you on these — do not re-litigate them"],
+      ["stated", "They told you these directly"],
+      ["observed", "You worked these out from their data"],
+    ];
+    for (const [origin, heading] of byOrigin) {
+      const group = ctx.episodic.rules.filter((r) => r.origin === origin);
+      if (!group.length) continue;
+      L.push("");
+      L.push(`${heading}:`);
+      for (const r of group) {
+        L.push(`- ${r.exerciseName ? `[${r.exerciseName}] ` : ""}${r.rule}`);
+        L.push(`  Why: ${r.rationale}`);
+      }
+    }
+    L.push("");
+  }
+
   if (ctx.episodic.unmetInstructions.length) {
     L.push("## Instructions you gave that have not been met");
     L.push("Do not repeat these verbatim. Escalate or change the approach.");

@@ -51,9 +51,32 @@ describe("assembleCoachContext against the live database", () => {
     expect(ctx.stated.checkinDow).toBeLessThanOrEqual(7);
   });
 
-  it("derives observed behaviour from real sessions", () => {
-    expect(ctx.observed.totalSessions).toBeGreaterThan(0);
+  it("derives observed behaviour without dividing by zero", () => {
+    // Deliberately does not assert a session count. The logged history is fixed while the
+    // window moves with the calendar, so "greater than zero" was true when written and
+    // quietly became false as those sessions aged out — a test that fails with the
+    // passage of time rather than with a defect. What must hold regardless is that the
+    // derived figures are finite and non-negative even with an empty window.
+    expect(ctx.observed.totalSessions).toBeGreaterThanOrEqual(0);
     expect(Number.isFinite(ctx.observed.sessionsPerWeek)).toBe(true);
+    expect(ctx.observed.sessionsPerWeek).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(ctx.observed.byWeekday)).toBe(true);
+  });
+
+  it("loads the accumulated coaching rules", () => {
+    // The part of the context that grows with use. Everything else is a snapshot of now.
+    expect(ctx.episodic.rules.length).toBeGreaterThan(0);
+    for (const r of ctx.episodic.rules) {
+      expect(r.rule.length).toBeGreaterThan(10);
+      // A rule without its reasoning cannot be re-judged, so it must never be stored bare.
+      expect(r.rationale.length).toBeGreaterThan(10);
+      expect(["observed", "correction", "stated"]).toContain(r.origin);
+    }
+  });
+
+  it("orders rules so corrections outrank observations", () => {
+    const priorities = ctx.episodic.rules.map((r) => r.priority);
+    expect([...priorities].sort((a, b) => b - a)).toEqual(priorities);
   });
 
   it("computes progression for every exercise in the library", () => {

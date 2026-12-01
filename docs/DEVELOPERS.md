@@ -47,6 +47,7 @@ npm run dev                     # http://localhost:3000
 | `./scripts/verify-schema.sh` | Applies migrations to a throwaway local Postgres and asserts behaviour |
 | `node scripts/import-xlsx.mjs` | Dry-run import of the training spreadsheet |
 | `node scripts/classify-exercises.mjs` | Classifies movement types, sets anchors, seeds core |
+| `node scripts/seed-rules.mjs` | Seeds coaching rules from `docs/method/` |
 
 ---
 
@@ -136,6 +137,7 @@ health_daily       steps/sleep per (user, date, provider) — Phase 2
 checkins           what the user said each week
 chat_messages      coach conversation
 user_activities    sport and cardio outside the gym — load the coach must schedule around
+coaching_rules     what the system learned about *reading* this user (see below)
 ```
 
 ### Things the schema does that will surprise you
@@ -161,6 +163,14 @@ timestamps for the same reason.
 
 **One in-flight session per user**, enforced by a partial unique index on
 `status in ('active','paused')`. Double-tapping Start cannot open two clocks.
+
+**`coaching_rules` is not the same thing as `profiles.durable_constraints`.** A constraint
+is declared by the user and obeyed; a rule is something the system learned about reading
+them, usually by being wrong. Origin sets authority — `correction` beats `stated` beats
+`observed` — and the prompt groups them so the model can tell which is which. Rationale is
+mandatory: a rule nobody can re-judge is a rule nobody can retire. Superseding keeps both
+rows rather than editing in place, because the question a correction history answers is
+"why did the coach start doing this?".
 
 **Excluding an exercise never deletes its history.** `preference = 'excluded'` stops it
 being programmed; the logged sets remain and still count toward volume and PRs. Asserted

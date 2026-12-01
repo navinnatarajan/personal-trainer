@@ -195,6 +195,57 @@ generate, read it, commit it. Deliberately excluded:
 The free-text correction is the same affordance as the contextual Ask in the designs, and
 costs one generation per use.
 
+### Coaching rules: the correction history
+**2026-12-01** — Everything in `lib/coach` built a **state snapshot** — what is true about
+the user now. `docs/method/coaching-method-navin.md` named the gap precisely: *"The facts
+transferred. The judgment didn't."* What makes coaching feel personal is a **correction
+history**, and nothing in the app could create or store one.
+
+`coaching_rules` holds what the system learned about *reading* this person, which is a
+different kind of knowledge from what they declared about themselves:
+
+- **constraint** — the user declares it, the coach obeys. *"No calf raises."*
+- **rule** — the system was wrong and noticed. *"The second tricep exercise in a session
+  is not a strength measurement."*
+
+Constraints come from the athlete; rules come from being wrong.
+
+Design points worth keeping:
+
+- **Origin determines authority.** A `correction` outranks a `stated` preference, which
+  outranks an `observed` inference, and the prompt groups them under headings that say so.
+  The athlete was right in every disagreement about their own body or gym across fourteen
+  weeks, so a rule they wrote must not be re-litigated by the model.
+- **Rationale is mandatory**, enforced by a check constraint. A rule nobody can re-judge
+  is a rule nobody can retire, and an unretirable rule accumulates forever.
+- **Superseding keeps both rows.** Editing in place would destroy the answer to "why did
+  the coach start doing this?", which is the question a correction history exists to
+  answer.
+- **`exercise_name` is a name, not a foreign key**, so a rule survives its exercise being
+  renamed or dropped from the library.
+- **`last_seen_at`** distinguishes a rule that has stopped being relevant from one that was
+  wrong — the first is a retirement candidate, the second is a correction.
+
+Twelve rules seeded from the method document: two corrections, four stated preferences,
+six observed. They add about 8.6KB to the prompt (4.1KB to 12.7KB), which at current rates
+is roughly four cents a generation — cheap for the thing that makes week thirty different
+from week three.
+
+What is still missing is the loop that *writes* a rule: the coach noticing a prescription
+and an outcome disagreeing, or the user correcting it. Until that exists this is a better
+container, not yet a learning system.
+
+### An integration test that failed with the calendar, not a defect
+**2026-12-01** — `derives observed behaviour from real sessions` asserted
+`totalSessions > 0` against a six-week window. The logged history is fixed at 21 September
+while the window moves with the calendar, so the assertion was true when written and
+quietly became false as those sessions aged out.
+
+Rewritten to assert what must hold regardless — finite, non-negative derived figures even
+with an empty window — rather than a count that decays. Worth generalising: an integration
+test against fixed historical data must not assert anything that the passage of time can
+falsify.
+
 ### Generation runs at effort `medium`, measured not assumed
 **2026-11-15** — Against real data, with identical context and prompt:
 

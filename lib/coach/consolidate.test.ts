@@ -43,6 +43,7 @@ const emptyContext = {
     standingAdjustments: [],
     statementsRaised: [],
     lastWeekNotes: [],
+    rules: [],
   },
   progression: [],
   exerciseNames: {},

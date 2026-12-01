@@ -159,6 +159,71 @@ begin
     raise exception 'FAIL: day_preferences row not stored as expected';
   end if;
 
+  -- --- coaching rules ---
+  --
+  -- A rule records what the system learned about reading this user, which is different
+  -- from a constraint the user declared. The invariants worth protecting: superseding
+  -- keeps history rather than overwriting it, and a rule cannot be stored without the
+  -- reasoning that would let someone re-judge it later.
+  declare
+    rule_a uuid;
+    rule_b uuid;
+  begin
+    insert into coaching_rules (user_id, rule, rationale, origin, exercise_name, source_week)
+    values (
+      navin,
+      'Hold tricep pushdown at 40-45 and progress by reps, never load.',
+      'It follows machine extensions in the same session, so its number is fatigue, not strength.',
+      'observed', 'Tricep Pushdown (Flat Bar)', 12
+    ) returning id into rule_a;
+
+    -- A correction outranks an observation, because the athlete's report beats the model.
+    insert into coaching_rules (user_id, rule, rationale, origin, priority)
+    values (
+      navin,
+      'Never schedule leg press the day after PT.',
+      'User corrected this directly after it was scheduled wrongly.',
+      'correction', 10
+    ) returning id into rule_b;
+
+    select count(*) into cnt from coaching_rules where user_id = navin and status = 'active';
+    if cnt <> 2 then
+      raise exception 'FAIL: expected 2 active rules, got %', cnt;
+    end if;
+
+    -- Superseding marks the old rule rather than deleting it: a rule history that cannot
+    -- be read is a rule history that cannot be audited.
+    update coaching_rules
+      set status = 'superseded', superseded_by = rule_b
+      where id = rule_a;
+
+    select count(*) into cnt from coaching_rules where user_id = navin and status = 'active';
+    if cnt <> 1 then
+      raise exception 'FAIL: superseded rule still counted as active (% active)', cnt;
+    end if;
+
+    select count(*) into cnt from coaching_rules where id = rule_a;
+    if cnt <> 1 then
+      raise exception 'FAIL: superseding deleted the original rule';
+    end if;
+
+    -- A rule with no rationale cannot be re-judged later, so it is not storable.
+    begin
+      insert into coaching_rules (user_id, rule, rationale, origin)
+      values (navin, 'Do more squats.', 'x', 'observed');
+      raise exception 'FAIL: a rule with a one-character rationale was accepted';
+    exception when check_violation then
+      null; -- expected
+    end;
+
+    -- Deleting a superseding rule must not cascade away the rule it replaced.
+    delete from coaching_rules where id = rule_b;
+    select count(*) into cnt from coaching_rules where id = rule_a;
+    if cnt <> 1 then
+      raise exception 'FAIL: deleting a superseding rule removed its predecessor';
+    end if;
+  end;
+
   raise notice 'PASS: generated columns and constraints behave correctly';
 end $$;
 
@@ -186,6 +251,10 @@ begin
   perform 1 from day_preferences limit 1;
   if found then
     raise exception 'FAIL: RLS leaked day_preferences to another user';
+  end if;
+  perform 1 from coaching_rules limit 1;
+  if found then
+    raise exception 'FAIL: RLS leaked coaching_rules to another user';
   end if;
   if visible_sets <> 0 or visible_sessions <> 0 then
     raise exception

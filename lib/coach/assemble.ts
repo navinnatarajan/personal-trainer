@@ -23,6 +23,7 @@ import {
   deriveUnmetInstructions,
   markStatementRecency,
 } from "./derive";
+import { activeRules } from "./rules";
 import type { ActivityFact, CoachContext, EpisodicMemory, GoalFacts } from "./types";
 
 /** How far back the observed and episodic layers look. */
@@ -280,6 +281,8 @@ export async function assembleCoachContext(
     currentWeek,
   );
 
+  const learned = await activeRules(db, userId);
+
   const episodic: EpisodicMemory = {
     unmetInstructions: deriveUnmetInstructions(
       buildInstructionHistory(weekPlans, exerciseSessions, nameById),
@@ -292,6 +295,14 @@ export async function assembleCoachContext(
     // Verbatim prose from the latest week only. Four weeks invites the model to recycle
     // its own phrasing and buries the unmet instruction among dozens of lines.
     lastWeekNotes: extractNotes(weekPlans[0]?.raw_plan),
+    rules: learned.map((r) => ({
+      id: r.id,
+      rule: r.rule,
+      rationale: r.rationale,
+      origin: r.origin,
+      exerciseName: r.exerciseName,
+      priority: r.priority,
+    })),
   };
 
   // --- what may be programmed ----------------------------------------------
