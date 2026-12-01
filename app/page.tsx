@@ -125,10 +125,12 @@ export default async function HomePage() {
               {todaySession.headline && (
                 <p className="text-[13px] leading-snug text-ink/75">{todaySession.headline}</p>
               )}
-              {/* The logger is the next thing to build; until then this is honest about it. */}
-              <div className="w-full rounded-full bg-ink/10 px-4 py-3 text-center font-sans text-[12px] font-semibold uppercase tracking-[0.1em] text-ink/55">
-                Logging coming next
-              </div>
+              <Link
+                href={`/session/${todaySession.date}`}
+                className="w-full rounded-full bg-ink px-4 py-3.5 text-center font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-sage"
+              >
+                Start session
+              </Link>
             </div>
             {/* Open by default: this is the session you are about to do. */}
             <SessionCard session={todaySession} defaultOpen accent="sage" />

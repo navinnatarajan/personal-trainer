@@ -1,0 +1,123 @@
+import { redirect } from "next/navigation";
+
+import { createClient, getUser } from "@/lib/supabase/server";
+import { SessionLogger, type LoggerExercise } from "./session-logger";
+
+/**
+ * The screen used standing at the rack.
+ *
+ * Loads the prescription for one date plus anything already logged against it, so
+ * reopening mid-session resumes exactly where it left off rather than starting over.
+ */
+export default async function SessionPage({ params }: PageProps<"/session/[date]">) {
+  const { date } = await params;
+  const user = await getUser();
+  if (!user) redirect("/login");
+
+  const supabase = await createClient();
+
+  // Typed explicitly: the nested select defeats Supabase's inference, which then widens
+  // the row to an error shape and loses every column.
+  const { data: plannedRow, error } = await supabase
+    .from("planned_sessions")
+    .select(
+      "id, date, dow, session_name, time_budget_min, warmup_min, warmup_note, headline, " +
+        "planned_exercises(id, sort_order, sets, target_weight, target_reps, rest_sec, superset_group, tag, coaching_note, exercise_id, exercises(name, unit))",
+    )
+    .eq("user_id", user.id)
+    .eq("date", date)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Could not load that session: ${error.message}. Reload and try again.`);
+  }
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const planned = plannedRow as any;
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  if (!planned) {
+    return (
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-10 pt-10">
+        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-steel">
+          {date}
+        </span>
+        <h1 className="mt-3 font-display text-[28px] font-semibold uppercase leading-[1.05] tracking-[-0.03em] text-bone">
+          Nothing planned
+        </h1>
+        <p className="mt-3 text-[14px] leading-relaxed text-muted">
+          There is no session for this date. Check your week on the Plan tab.
+        </p>
+      </main>
+    );
+  }
+
+  // An in-flight or completed session for this prescription, if one exists.
+  const { data: live } = await supabase
+    .from("sessions")
+    .select("id, status, started_at, paused_ms, paused_at, active_ms")
+    .eq("user_id", user.id)
+    .eq("planned_session_id", planned.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const { data: logged } = live
+    ? await supabase
+        .from("set_logs")
+        .select("exercise_id, set_number, weight_lbs, reps")
+        .eq("session_id", live.id)
+    : { data: [] };
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const rows = (planned.planned_exercises ?? []) as any[];
+  const exercises: LoggerExercise[] = rows
+    .slice()
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+    .map((e) => ({
+      plannedId: e.id,
+      exerciseId: e.exercise_id,
+      name: e.exercises?.name ?? "Unknown exercise",
+      unit: e.exercises?.unit ?? "lb",
+      sets: e.sets,
+      targetWeight: e.target_weight === null ? null : Number(e.target_weight),
+      targetReps: e.target_reps,
+      restSec: e.rest_sec ?? 75,
+      supersetGroup: e.superset_group ?? null,
+      tag: e.tag ?? null,
+      coachingNote: e.coaching_note ?? "",
+    }));
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  return (
+    <SessionLogger
+      date={planned.date}
+      dow={planned.dow}
+      sessionName={planned.session_name}
+      budgetMin={planned.time_budget_min}
+      warmupMin={planned.warmup_min ?? null}
+      warmupNote={planned.warmup_note ?? null}
+      headline={planned.headline ?? null}
+      plannedSessionId={planned.id}
+      exercises={exercises}
+      initialSession={
+        live
+          ? {
+              id: live.id,
+              status: live.status,
+              startedAt: live.started_at,
+              pausedMs: Number(live.paused_ms ?? 0),
+              pausedAt: live.paused_at,
+              activeMs: live.active_ms === null ? null : Number(live.active_ms),
+            }
+          : null
+      }
+      initialSets={(logged ?? []).map((s) => ({
+        exerciseId: s.exercise_id,
+        setNumber: s.set_number,
+        weightLbs: s.weight_lbs === null ? null : Number(s.weight_lbs),
+        reps: s.reps,
+      }))}
+    />
+  );
+}
