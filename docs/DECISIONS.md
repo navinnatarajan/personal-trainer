@@ -195,6 +195,49 @@ generate, read it, commit it. Deliberately excluded:
 The free-text correction is the same affordance as the contextual Ask in the designs, and
 costs one generation per use.
 
+### The rules layer works — verified against a generated plan
+**2026-12-01** — With twelve seeded rules in context, generation was checked
+programmatically against every one. **All twelve held**, including several the model had
+no way to infer from the data alone:
+
+| Rule | Outcome |
+|---|---|
+| Never leg press the day after PT | Leg press on Saturday; PT was Tue/Thu |
+| Straight sets only | Zero supersets across 19 exercises |
+| No two barbell presses in a 30-minute session | Max one |
+| Triceps before biceps | Pushdown at position 5, Hammer Curl at 6 |
+| Explicit rep targets, never ranges | Zero ranges of 19 prescriptions |
+| Hold Tricep Pushdown at 40-45 | Programmed at 40 |
+| Incline Bench early, no legs before it | Position 2 in a 60-minute session |
+| No calf raises, hack squat, or RDL | None present |
+| Lateral Raise is an anchor | Appeared twice |
+
+More telling than the compliance was the prose. The week note cited the correction by
+name — *"PT is a leg session, so your loaded leg work sits on Saturday… nowhere near the
+day-after rule"* — and escalated an instruction that had failed: *"Lat pulldown has been
+12/12/10 at 120 for three weeks and me telling you to pace set two has not fixed it, so it
+is now two sets at 120."* It also honoured the substitution rule in a way that respected
+the restriction behind it: *"If every sled is taken, wait rather than substituting a
+standing movement."*
+
+Cost: 5,387 in / 7,473 out, $0.214, 102s. The rules added about 8.6KB of context and
+roughly four cents per generation.
+
+### The core-ordering check rejected a correct session
+**2026-12-01** — The single warning from that run was the validator's fault, not the
+plan's. `validatePlan` required core work to sit in the *final* slot, so a session
+correctly ending with two core movements — Hanging Leg Raise then Cable Crunch — was
+flagged.
+
+The actual rule is that **nothing non-core follows core**, which permits any number of
+core movements at the end. Fixed and covered by five cases, including core sandwiched
+between accessories, which must still fail. Re-validating the same plan afterwards gave
+zero warnings.
+
+Worth noting the shape of this: an over-specific rule that happened to match every case
+seen until then. "Exactly one at the end" and "nothing after" agree on every single-core
+session, and only diverge on the first session with two.
+
 ### Coaching rules: the correction history
 **2026-12-01** — Everything in `lib/coach` built a **state snapshot** — what is true about
 the user now. `docs/method/coaching-method-navin.md` named the gap precisely: *"The facts

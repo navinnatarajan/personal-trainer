@@ -256,10 +256,14 @@ export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {
           ` Compounds go first, while fresh.`,
       );
     }
+    // Core must come last, but a session may legitimately finish with more than one core
+    // movement. The check is that nothing non-core follows core — not that exactly one
+    // core exercise sits in the final slot, which wrongly flagged a correct session
+    // ending with two.
     const firstCore = types.indexOf("core");
-    if (firstCore !== -1 && firstCore !== types.length - 1) {
+    if (firstCore !== -1 && types.slice(firstCore).some((x) => x !== "core")) {
       warnings.push(
-        `${session.session_name} on ${session.dow} has core work before the end.` +
+        `${session.session_name} on ${session.dow} has non-core work after core work.` +
           ` Core is a finisher.`,
       );
     }
