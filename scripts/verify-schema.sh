@@ -46,9 +46,21 @@ for migration in supabase/migrations/*.sql; do
 done
 
 echo "Running verification..."
-# Verification raises on failure, which ON_ERROR_STOP turns into a non-zero exit.
-psql -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/test/verify_schema.sql 2>&1 \
-  | grep -E 'PASS|FAIL|ERROR' || true
+# The output is captured rather than piped, because piping to grep discards psql's exit
+# code — the pipeline reports grep's, which succeeds whenever it matched a line. That made
+# this script print "Schema verified" after a failed run, which is worse than no check.
+set +e
+output=$(psql -q -v ON_ERROR_STOP=1 -d "$DB" -f supabase/test/verify_schema.sql 2>&1)
+status=$?
+set -e
+
+echo "$output" | grep -E 'PASS|FAIL|ERROR' || true
+
+if [ "$status" -ne 0 ]; then
+  echo
+  echo "✗ Verification FAILED (psql exit $status)." >&2
+  exit "$status"
+fi
 
 echo
 echo "Schema verified."

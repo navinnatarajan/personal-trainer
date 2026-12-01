@@ -224,6 +224,99 @@ begin
     end if;
   end;
 
+  -- --- session lifecycle functions ---
+  --
+  -- The timestamps these write are the reason the functions exist: the original tracker
+  -- inferred duration from set ticks and got it wrong. These assertions check the
+  -- arithmetic that replaced it, against a real session row rather than in the app.
+  declare
+    plan_id uuid;
+    psess_id uuid;
+    live_id uuid;
+    again_id uuid;
+    banked bigint;
+  begin
+    perform set_config('request.jwt.claim.sub', navin::text, true);
+
+    -- An earlier assertion leaves a session in flight, and only one is allowed per user.
+    update sessions set status = 'abandoned', paused_at = null
+    where user_id = navin and status in ('active', 'paused');
+
+    insert into week_plans (user_id, week_number, starts_on, ends_on, status)
+    values (navin, 99, '2026-12-07', '2026-12-13', 'active')
+    returning id into plan_id;
+
+    insert into planned_sessions
+      (user_id, week_plan_id, date, dow, session_name, time_budget_min)
+    values (navin, plan_id, '2026-12-09', 'Wed', 'Push', 30)
+    returning id into psess_id;
+
+    live_id := start_session(psess_id);
+    if live_id is null then
+      raise exception 'FAIL: start_session returned nothing';
+    end if;
+
+    -- Starting twice must resume, not open a second clock.
+    again_id := start_session(psess_id);
+    if again_id <> live_id then
+      raise exception 'FAIL: start_session created a duplicate instead of resuming';
+    end if;
+
+    -- A running session has no duration yet: unknown must stay unknown.
+    select active_ms into banked from sessions where id = live_id;
+    if banked is not null then
+      raise exception 'FAIL: a running session reported a duration (%)', banked;
+    end if;
+
+    -- Pause then resume banks the elapsed pause rather than discarding it.
+    perform pause_session(live_id);
+    update sessions set paused_at = now() - interval '4 minutes' where id = live_id;
+    perform resume_session(live_id);
+
+    select paused_ms into banked from sessions where id = live_id;
+    if banked < 230000 or banked > 250000 then
+      raise exception 'FAIL: expected ~240000ms banked from a 4-minute pause, got %', banked;
+    end if;
+
+    -- Logging the same set twice corrects it rather than appending a duplicate.
+    perform log_set(live_id, ex_id, 1::smallint, 115, 8::smallint, 1::smallint);
+    perform log_set(live_id, ex_id, 1::smallint, 120, 6::smallint, 0::smallint);
+    select count(*) into cnt from set_logs where session_id = live_id;
+    if cnt <> 1 then
+      raise exception 'FAIL: re-logging a set created % rows instead of correcting one', cnt;
+    end if;
+    select weight_lbs into banked from set_logs where session_id = live_id;
+    if banked <> 120 then
+      raise exception 'FAIL: re-logging did not overwrite the weight (got %)', banked;
+    end if;
+
+    -- Finishing while paused banks the open pause: walking out mid-pause must not count
+    -- the walk home as training.
+    perform pause_session(live_id);
+    update sessions set paused_at = now() - interval '2 minutes' where id = live_id;
+    perform finish_session(live_id);
+
+    select paused_ms into banked from sessions where id = live_id;
+    if banked < 350000 then
+      raise exception 'FAIL: finishing while paused did not bank the open pause (%)', banked;
+    end if;
+
+    select active_ms into banked from sessions where id = live_id;
+    if banked is null then
+      raise exception 'FAIL: a completed session has no duration';
+    end if;
+
+    -- Logging into a finished session must fail rather than silently appending.
+    begin
+      perform log_set(live_id, ex_id, 2::smallint, 100, 10::smallint, null);
+      raise exception 'FAIL: logged a set into a completed session';
+    exception when raise_exception then
+      if sqlerrm like 'FAIL:%' then raise; end if;
+    end;
+
+    perform set_config('request.jwt.claim.sub', '', true);
+  end;
+
   raise notice 'PASS: generated columns and constraints behave correctly';
 end $$;
 
@@ -271,9 +364,13 @@ do $$
 declare
   visible_sets integer;
 begin
+  -- Asserts that the owner sees their rows, not an exact count: earlier assertions insert
+  -- sets of their own, so a hardcoded number breaks whenever a test above adds one — a
+  -- failure about bookkeeping rather than about row-level security, which is what this is
+  -- actually checking.
   select count(*) into visible_sets from set_logs;
-  if visible_sets <> 5 then
-    raise exception 'FAIL: owner should see their own 5 sets, saw %', visible_sets;
+  if visible_sets = 0 then
+    raise exception 'FAIL: owner cannot see any of their own sets';
   end if;
   raise notice 'PASS: RLS allows the owner';
 end $$;
