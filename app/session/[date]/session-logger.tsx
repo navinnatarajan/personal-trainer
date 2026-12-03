@@ -11,6 +11,7 @@ import {
   startSession,
   unlogSet,
 } from "./actions";
+import { prefillReps, prefillWeight } from "./prefill";
 
 /**
  * The logging screen.
@@ -61,6 +62,7 @@ type Draft = Record<string, { weight: string; reps: string }>;
 
 const key = (exerciseId: string, setNumber: number) => `${exerciseId}:${setNumber}`;
 
+
 export function SessionLogger({
   date,
   dow,
@@ -101,8 +103,27 @@ export function SessionLogger({
    */
   const now = useNow(session?.status === "active");
 
+  /*
+   * Drafts are seeded from the PRESCRIPTION, not only from what has already been logged.
+   *
+   * These numbers used to be rendered as the input's `placeholder` while its `value` was
+   * "", so every prescribed set looked pre-filled and was not. Ticking it then failed
+   * with "Enter a weight before ticking the set", and the only way through was retyping
+   * the number already on screen — once per set, standing at the rack. A placeholder
+   * styled to look like data is a lie about what will be submitted.
+   *
+   * Logged sets overwrite the prescription, because what was done beats what was asked.
+   */
   const [drafts, setDrafts] = useState<Draft>(() => {
     const d: Draft = {};
+    for (const ex of exercises) {
+      for (let n = 1; n <= ex.sets; n++) {
+        d[key(ex.exerciseId, n)] = {
+          weight: prefillWeight(ex.unit, ex.targetWeight),
+          reps: prefillReps(ex.targetReps),
+        };
+      }
+    }
     for (const s of initialSets) {
       d[key(s.exerciseId, s.setNumber)] = {
         weight: s.weightLbs === null ? "" : String(s.weightLbs),
