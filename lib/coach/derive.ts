@@ -22,6 +22,11 @@ export interface SessionRow {
   /** 'completed' | 'missed' | 'abandoned' | 'active' | 'paused' */
   status: string;
   activeMs: number | null;
+  /**
+   * Self-reported length, for imported history the app never timed. `activeMs` wins
+   * wherever it exists — a measured clock beats a remembered one.
+   */
+  reportedDurationMin: number | null;
   plannedDurationMin: number | null;
 }
 
@@ -97,8 +102,14 @@ export function deriveObservedBehaviour(
 
   // Median, not mean: one four-hour Saturday should not move the typical session.
   const durations = completed
-    .map((s) => s.activeMs)
-    .filter((ms): ms is number => typeof ms === "number" && ms > 0)
+    .map((s) =>
+      typeof s.activeMs === "number" && s.activeMs > 0
+        ? s.activeMs
+        : typeof s.reportedDurationMin === "number" && s.reportedDurationMin > 0
+          ? s.reportedDurationMin * 60_000
+          : null,
+    )
+    .filter((ms): ms is number => ms !== null)
     .sort((a, b) => a - b);
   const medianSessionMin =
     durations.length === 0

@@ -216,3 +216,87 @@ Two warnings on that draft are **correct and should stay**: Leg Press earned 275
 the plan prescribes 185 then 225. That is a deliberate override after ten weeks off a
 fractured ankle, reasoned in the week note. A warning is the right outcome — it is exactly
 the case a human should look at before committing.
+
+---
+
+## 2026-12-03 — the Sep–Dec chat export, and the history the app did not have
+
+Navin added `Latest workout log from Sep to Dec/` — a CSV/JSON export of 1 Sep to 3 Dec
+with a `confidence` column, and a README that is unusually honest about where its own data
+is weak.
+
+**The headline is that the database was wrong about him, and a plan had already been built
+on it.** The app's history ended at 21 September. I had stated that as fact — "your last
+logged set was 21 September" — and generated a full-body re-entry around a supposed
+ten-week fracture layoff: leg press 185 lb, cable row 102.5 lb, incline bench held at 125.
+
+He had trained through November. Leg press 270 x 12 x 3 on 19 November. Cable row 120.
+Wide grip pulldown 140. Incline bench 125 x 8/8/8/8 on 20 November, which *earns* 130. The
+real gap was eleven days of respiratory illness, not ten weeks of fracture. The claim was
+true of the database and false of the user, which is the more dangerous kind of wrong
+because every layer below it behaves correctly.
+
+### What was imported, and what deliberately was not
+
+| | sessions | sets |
+|---|---|---|
+| already present (workbook) | 11 | 155 |
+| imported from the export | 14 | 75 |
+| **total** | **25** | **230** |
+
+The export's September rows are `partial` — the session is known, the numbers are not
+recoverable. The workbook already holds real per-set data for those same seven dates, so
+**the export is worse than what we had for September** and those dates are skipped rather
+than merged. The 27 `snapshot` rows dated 6 Sep are pre-fracture peaks, not a session, and
+are not sets.
+
+`unconfirmed` is excluded: 2 Dec is a prescription with no recap, and importing it would
+invent a session that may not have happened. 11 Sep's walk-jog is cardio logged at 0 lb.
+
+Eight dates are real events but not training sessions — basketball, the fracture, PT, two
+rest days, the illness, the cancelled PT. Importing a rest day as a session would corrupt
+every frequency and adherence number. They are left out, and an events table is the
+honest home for them.
+
+### Three schema changes the data forced
+
+**`sessions.data_quality` and `sessions.source`.** The export contains sessions that
+genuinely happened whose numbers are gone. Those belong in attendance and must never reach
+progression — and until now they were indistinguishable from an app session that recorded
+nothing, which is an *abandoned* session, a different fact. Three of the imported sessions
+are `attendance_only`.
+
+**`set_logs.reps` is now `numeric(4,1)`.** The source contains `120 x 9.5` and says the
+resolution is deliberate. A `smallint` forced a choice between rounding up — which
+fabricates clearing the top of a rep range, earning a weight increase that was not earned —
+and rounding down, which was safe here by luck rather than design. Verified: 9.5 stores,
+volume 1140.00, Epley 158.00.
+
+**`sessions.reported_duration_min`.** The export carries 13 real session durations.
+`derive.ts` reports a median session length to the coach, computed from `active_ms`, which
+is generated from in-app clock times — so it had been **null for the entire life of the
+app**, in a product whose every plan is built around a time budget. It now reads 34 min.
+The in-app clock still wins wherever it exists; a measured duration beats a remembered one.
+
+### A crash the fractional reps introduced, caught before it fired
+
+`inferTargetReps` reconstructs a rep target for history with no prescription, as
+`String(Math.max(...reps))`. With fractional reps now storable, a best set of 9.5 yields
+`"9.5"`, and `parseRepRange` **throws** on it — taking down plan generation entirely.
+Confirmed by calling it directly rather than reasoning about the regex.
+
+It did not fire only because 22 Nov's best cable row set was a 10. Rounding is now **up**,
+and the direction matters twice: it keeps the string an integer, and it stops a half rep
+clearing the range it defined. Rounding down would let a lone 9.5 infer a target of 9,
+satisfy it, and earn an increase.
+
+### Still open
+
+**PT days are still unknown.** `user_activities` is empty, and the export confirms exactly
+one PT date (17 Nov, a Tuesday) plus one cancelled (1 Dec, also a Tuesday). The constraint
+says PT runs about twice a week. Two Tuesdays is not a schedule, and the rule it feeds —
+*never program leg press the day after PT* — causes real harm if the guessed day is wrong.
+Not inferred. This is the one input the coach needs and cannot derive.
+
+**2 Dec is unresolved.** The export has it as prescribed-only. If that session happened,
+it is a real session missing from the record.

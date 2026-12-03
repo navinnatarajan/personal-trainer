@@ -653,3 +653,53 @@ Related: `establish_baseline` was a single action covering two situations that c
 opposite prescriptions. Where one action name maps to two behaviours, the split belongs in
 the data, not in prose that the consumer has to interpret. The action is still one value;
 the consumer now branches on `nextWeight > 0` rather than on a heading's wording.
+
+## A fact true of the database can be false about the user
+
+**2026-12-03** — The app's history ended on 21 September, so "your last logged set was 21
+September" was a correct statement about the data and a wrong statement about the person.
+A full-body re-entry plan was built on it, at roughly two-thirds of the loads he was
+actually using, because every layer beneath the claim behaved correctly.
+
+The lesson is not to distrust the database. It is that **a conclusion about the user drawn
+from an absence of data should be stated as what it is** — "the app has nothing logged
+since 21 September" rather than "you have not trained since 21 September" — because the
+first invites the correction and the second forecloses it. The hedge that did eventually
+surface the truth was asking him to confirm the layoff, not the plan itself.
+
+## Confidence is part of the data, not a note about it
+
+**2026-12-03** — The imported export distinguishes `logged`, `reported`, `partial`,
+`snapshot` and `unconfirmed`. Collapsing those into "a session row exists" would have put
+sessions with unrecoverable numbers in front of a progression model, and would have made a
+prescription nobody confirmed indistinguishable from a performed session.
+
+`sessions.data_quality` stores the distinction instead, with the rule that
+`attendance_only` counts towards frequency and never towards progression. The alternative —
+filtering at import and keeping the schema simple — loses the reason a session has no sets,
+which is exactly the thing a later reader needs.
+
+## Store the resolution the data actually has
+
+**2026-12-03** — `set_logs.reps` was `smallint` and the source contains `120 x 9.5`.
+Rounding up fabricates clearing a rep range and earns an increase that was not earned;
+rounding down was safe in this instance only by accident. Widening the column to
+`numeric(4,1)` removes the choice rather than making it carefully.
+
+The change had a consequence worth recording: `inferTargetReps` built a rep-range string
+with `String(Math.max(...reps))`, which `parseRepRange` throws on for `"9.5"`. Allowing
+better data into the spine broke a consumer three layers away, and it did not fire only
+because one set happened to be a whole number. Widening a column is never only a storage
+change — every reader that assumed the old domain needs checking.
+
+## Known durations are not unknown durations
+
+**2026-12-03** — `0001` deliberately left historical `started_at`/`ended_at` null on the
+grounds that those durations were not known. For the workbook that was true. For this
+export it is not: 13 sessions carry a real length, and what is unknown is only the time of
+day.
+
+`reported_duration_min` keeps both facts rather than trading one for the other —
+synthesising timestamps would have invented a clock, and dropping the duration would have
+lost the single number the app's time-budget premise rests on. The coach's median session
+length had been null for the entire life of the app; it now reads 34 minutes.

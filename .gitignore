@@ -50,3 +50,8 @@ next-env.d.ts
 # Keep your copy at the repo root; scripts/import-xlsx.mjs reads it from there.
 Navin_Training_Tracker.xlsx
 *.xlsx
+
+# The chat-export training log, same reasoning as the workbook above: it is a per-set
+# record of one person's training, injuries and illnesses. scripts/import-log-export.mjs
+# reads it from this path and refuses to run if a newer copy exists elsewhere on disk.
+Latest workout log from Sep to Dec/

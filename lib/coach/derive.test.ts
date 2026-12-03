@@ -21,8 +21,9 @@ function session(
   sessionName: string | null,
   status: string,
   activeMs: number | null = null,
+  reportedDurationMin: number | null = null,
 ): SessionRow {
-  return { date, sessionName, status, activeMs, plannedDurationMin: 30 };
+  return { date, sessionName, status, activeMs, reportedDurationMin, plannedDurationMin: 30 };
 }
 
 describe("date helpers", () => {
@@ -334,5 +335,28 @@ describe("todayInTimezone", () => {
 
   it("formats as YYYY-MM-DD with zero padding", () => {
     expect(todayInTimezone("UTC", new Date("2026-01-02T12:00:00Z"))).toBe("2026-01-02");
+  });
+});
+
+describe("median session length", () => {
+  // The whole app is built around time budgets, and until imported history could carry a
+  // duration this number was null for every real user. A measured clock still wins.
+  it("falls back to a reported duration when the app never timed the session", () => {
+    const rows = [
+      session("2026-09-29", "Push", "completed", null, 39),
+      session("2026-10-01", "Pull", "completed", null, 31),
+      session("2026-10-02", "Legs", "completed", null, 55),
+    ];
+    expect(deriveObservedBehaviour(rows, TODAY, 5, 30).medianSessionMin).toBe(39);
+  });
+
+  it("prefers the in-app clock over the reported figure", () => {
+    const rows = [session("2026-10-02", "Push", "completed", 20 * 60_000, 55)];
+    expect(deriveObservedBehaviour(rows, TODAY, 5, 30).medianSessionMin).toBe(20);
+  });
+
+  it("is null when nothing carries a duration at all", () => {
+    const rows = [session("2026-10-02", "Push", "completed")];
+    expect(deriveObservedBehaviour(rows, TODAY, 5, 30).medianSessionMin).toBeNull();
   });
 });

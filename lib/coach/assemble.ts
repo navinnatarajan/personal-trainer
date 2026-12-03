@@ -91,7 +91,8 @@ export async function assembleCoachContext(
       db
         .from("sessions")
         .select(
-          "id, date, session_name, status, active_ms, set_logs(exercise_id, set_number, weight_lbs, reps, rir)",
+          "id, date, session_name, status, active_ms, reported_duration_min, " +
+            "set_logs(exercise_id, set_number, weight_lbs, reps, rir)",
         )
         .eq("user_id", userId)
         .order("date", { ascending: true }),
@@ -175,6 +176,7 @@ export async function assembleCoachContext(
     session_name: string | null;
     status: string;
     active_ms: number | string | null;
+    reported_duration_min: number | null;
     set_logs: Array<{
       exercise_id: string;
       set_number: number;
@@ -190,6 +192,7 @@ export async function assembleCoachContext(
     sessionName: s.session_name,
     status: s.status,
     activeMs: num(s.active_ms),
+    reportedDurationMin: s.reported_duration_min,
     plannedDurationMin: null,
   }));
 
@@ -403,10 +406,21 @@ function modeOf(xs: number[]): number | null {
  * the top of the range, which is the conservative reading: it can under-state the target
  * and so decline to progress, never over-state it and award an unearned increase.
  */
+/**
+ * Reconstructs the rep target for history that carries no prescription, on the assumption
+ * that the best set is the one that reached it.
+ *
+ * Rounded UP, and that direction is load-bearing. Reps are fractional — half reps are
+ * logged deliberately — and two things break otherwise. `parseRepRange` only accepts
+ * integers, so `String(9.5)` throws and takes plan generation down with it. And rounding
+ * down would let a half rep clear the range it defined: a lone 9.5 would infer a target of
+ * 9, satisfy it, and earn a weight increase that was not earned. Rounding up means a
+ * fractional set can never clear its own inferred target.
+ */
 function inferTargetReps(sets: Array<{ reps: number | null }>): string {
   const reps = sets.map((s) => s.reps).filter((r): r is number => typeof r === "number");
   if (reps.length === 0) return "8";
-  return String(Math.max(...reps));
+  return String(Math.ceil(Math.max(...reps)));
 }
 
 /** Pulls whatever the user wrote in a check-in out of its JSON blob. */
