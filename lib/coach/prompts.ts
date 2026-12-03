@@ -333,10 +333,23 @@ export function renderContext(
     L.push("HOLD — weight stays:");
     for (const p of holding) L.push(`- ${nameFor(p.exerciseId)} at ${p.nextWeight} lb. ${p.reason}`);
   }
-  if (establish.length) {
+  // Two different situations, and conflating them is a bug we shipped once: an exercise
+  // with no logged sets may still have an imported baseline from the Dashboard sheet.
+  // Telling the model "no weight" there discards a number we already know, and the user
+  // arrives at the rack with "find it" for a lift they have a reference for.
+  const seeded = establish.filter((p) => p.nextWeight > 0);
+  const unknown = establish.filter((p) => p.nextWeight <= 0);
+  if (seeded.length) {
     L.push("");
-    L.push("ESTABLISH — no history, prescribe reps only and no weight:");
-    for (const p of establish) L.push(`- ${nameFor(p.exerciseId)}`);
+    L.push("BASELINE — no sets logged here yet, but a known starting weight. Use it exactly:");
+    for (const p of seeded) {
+      L.push(`- ${nameFor(p.exerciseId)} -> ${p.nextWeight} lb. ${p.reason}`);
+    }
+  }
+  if (unknown.length) {
+    L.push("");
+    L.push("ESTABLISH — no history and no baseline. Prescribe reps only and no weight:");
+    for (const p of unknown) L.push(`- ${nameFor(p.exerciseId)}`);
   }
   L.push("");
 

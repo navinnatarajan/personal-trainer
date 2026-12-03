@@ -635,3 +635,21 @@ burden stays at one key in two places regardless of user count.
 would be strictly worse than the spreadsheet on day one, and the progression logic would
 have nothing to act on. Historical sessions get `started_at`/`ended_at` left null rather
 than invented, since those durations genuinely aren't known.
+
+## A computed number must reach the model, or computing it was pointless
+
+**2026-12-03** — `progression.ts` is deliberately the authority on weights: the rule lives
+in code so the model cannot negotiate with it. That only holds if the result is actually
+handed over. The `establish_baseline` branch computed a baseline weight and then rendered
+a prompt line that omitted it, which is the same failure as not computing it at all — with
+the added cost that every layer in between looked correct under inspection.
+
+The guard is a test that reads the *rendered prompt*, not the progression state. Asserting
+`progressionState()` returns 45 would have passed throughout the bug's life. The seam worth
+testing is the last one before the model, because that is where a value can be silently
+dropped.
+
+Related: `establish_baseline` was a single action covering two situations that call for
+opposite prescriptions. Where one action name maps to two behaviours, the split belongs in
+the data, not in prose that the consumer has to interpret. The action is still one value;
+the consumer now branches on `nextWeight > 0` rather than on a heading's wording.

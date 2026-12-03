@@ -146,3 +146,42 @@ have.
 **Did the better data produce a better plan?** Unverified. The rebuild path shipped but was
 not exercised — the real test of #7 is whether the recommendation improves now that the
 input is correct, and that is the first thing to check next session.
+
+---
+
+## 2026-12-03 — "incline press (hammer) says no history, which is not right"
+
+Reported while looking at Friday's prescription, which read `find it` for Incline Press
+(Hammer).
+
+**Diagnosis — half right, and the half that was wrong was a real bug.** There genuinely
+are no logged sets for that machine: the `Workout Log` sheet has zero rows for it, so the
+app was not inventing the gap. But the `Dashboard` sheet carries a baseline of 45 lb going
+to 50, the importer stored it in `exercise_targets.baseline_weight`, `assemble.ts` loads
+it, and `progression.ts` correctly returns `establish_baseline` with `nextWeight: 45`.
+
+`prompts.ts` then threw it away. The `establish_baseline` branch rendered every
+no-history exercise under one heading — *"prescribe reps only and no weight"* — and listed
+only the name, dropping both `nextWeight` and `reason`. Two different situations were
+collapsed into one:
+
+- no logs **and** no baseline → genuinely unknown, correctly weightless
+- no logs **but** a known baseline → a number we already have, discarded
+
+**Blast radius was eight exercises, not one.** Hack Squat 200, Mag Grip Pulldown 120,
+EZ Bar Curl 50, Preacher Curl 45, Incline Press (Hammer) 45, Straight Arm Pulldown 40,
+Overhead Cable Extension 30, Cable Lateral Raise 10 — every one of them reached the model
+as "no weight". Pull-Up and the core movements have no baseline anywhere and were
+correctly weightless, which is why the `find it` next to it looked plausible.
+
+**Fixed** by splitting the branch on `nextWeight > 0`: a seeded baseline is passed through
+with its weight and reason, a genuinely unknown one stays weightless. Covered by
+`lib/coach/prompts.integration.test.ts`, which asserts against the real assembled context
+and was confirmed to fail on the old code before being accepted.
+
+### Noticed while fixing it
+
+`user_activities` is **empty**, so the correction rule *"never schedule leg press the day
+after PT"* cannot be applied — the model is never told which days PT falls on. The rule is
+stored and rendered into the prompt, but there is no data for it to act on. Not a
+regression; a gap between a rule and its input.
