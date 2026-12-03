@@ -10,8 +10,14 @@ import {
   resumeSession,
   startSession,
   unlogSet,
+  addSessionExercise,
+  exerciseOptions,
+  removeSessionExercise,
+  swapSessionExercise,
+  type ExerciseOption,
 } from "./actions";
-import { prefillReps, prefillWeight } from "./prefill";
+import { ExercisePicker } from "./exercise-picker";
+import { draftFor, prefillReps, prefillWeight } from "./prefill";
 
 /**
  * The logging screen.
@@ -28,7 +34,8 @@ import { prefillReps, prefillWeight } from "./prefill";
  */
 
 export interface LoggerExercise {
-  plannedId: string;
+  /** Null for an exercise added during the session: there is no prescription row. */
+  plannedId: string | null;
   exerciseId: string;
   name: string;
   unit: string;
@@ -39,6 +46,9 @@ export interface LoggerExercise {
   supersetGroup: string | null;
   tag: string | null;
   coachingNote: string;
+  sortOrder: number;
+  /** Drives the "added" badge, and whether removing it needs a confirmation. */
+  addedInSession: boolean;
 }
 
 interface LiveSession {
@@ -135,6 +145,9 @@ export function SessionLogger({
 
   const paused = session?.status === "paused";
   const done = session?.status === "completed";
+  // Changing the session's shape requires a session that is still open. A finished
+  // session is a record of what happened, and the RPCs refuse to edit one.
+  const running = session !== null && (session.status === "active" || paused);
 
   const elapsedMs = (() => {
     if (!session?.startedAt) return 0;
@@ -212,10 +225,86 @@ export function SessionLogger({
     });
   }
 
+  /*
+   * The mid-session exercise picker.
+   *
+   * Options are fetched when it first opens rather than with the page: the list needs
+   * progression state for every lift in the library, and most sessions never open it. One
+   * fetch is cached for the rest of the session, since progression cannot change while a
+   * session is running.
+   */
+  const [picker, setPicker] = useState<
+    { mode: "add" } | { mode: "swap"; exercise: LoggerExercise } | null
+  >(null);
+  const [options, setOptions] = useState<ExerciseOption[] | null>(null);
+  const [loadingOptions, setLoadingOptions] = useState(false);
+
+  function openPicker(next: { mode: "add" } | { mode: "swap"; exercise: LoggerExercise }) {
+    setError(null);
+    setPicker(next);
+    if (options === null && !loadingOptions) {
+      setLoadingOptions(true);
+      void exerciseOptions()
+        .then(setOptions)
+        .catch(() => setError("Could not read your exercise history. Try again."))
+        .finally(() => setLoadingOptions(false));
+    }
+  }
+
+  function pick(option: ExerciseOption) {
+    if (!session || !picker) return;
+    const current = picker;
+    setPicker(null);
+    startTransition(async () => {
+      const res =
+        current.mode === "add"
+          ? await addSessionExercise({
+              sessionId: session.id,
+              option,
+              // Three sets is the house default for an unplanned addition; he can tick
+              // fewer, and a fourth row is not worth a prompt mid-session.
+              sets: 3,
+              sortOrder: null,
+            })
+          : await swapSessionExercise({
+              sessionId: session.id,
+              outExerciseId: current.exercise.exerciseId,
+              option,
+              sets: current.exercise.sets,
+              restSec: current.exercise.restSec,
+              sortOrder: current.exercise.sortOrder,
+            });
+      if (!res.ok) {
+        setError(res.error ?? "That did not work. Try again.");
+        return;
+      }
+      // Reload from the server rather than patching local state: the reconstruction of
+      // (planned + added) - removed lives in one place, and duplicating it here is how
+      // the two drift apart.
+      router.refresh();
+    });
+  }
+
+  function dropExercise(ex: LoggerExercise) {
+    if (!session) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await removeSessionExercise({
+        sessionId: session.id,
+        exerciseId: ex.exerciseId,
+      });
+      if (!res.ok) {
+        setError(res.error ?? "That did not work. Try again.");
+        return;
+      }
+      router.refresh();
+    });
+  }
+
   const commitSet = useCallback(
     (ex: LoggerExercise, setNumber: number) => {
       if (!session) return;
-      const d = drafts[key(ex.exerciseId, setNumber)];
+      const d = draftFor(drafts, ex.exerciseId, setNumber, ex);
       const weight = ex.unit === "BW" ? 0 : Number(d?.weight);
       const reps = Number(d?.reps);
 
@@ -271,6 +360,12 @@ export function SessionLogger({
 
   const isLogged = (exerciseId: string, setNumber: number) =>
     sets.some((s) => s.exerciseId === exerciseId && s.setNumber === setNumber);
+
+  // Removing an exercise with work logged against it would hide sets that exist, so the
+  // control is not offered. The RPC refuses it as well — this only keeps a dead button
+  // off the screen.
+  const hasAnyLoggedSet = (ex: LoggerExercise) =>
+    sets.some((s) => s.exerciseId === ex.exerciseId);
 
   // ---------------------------------------------------------------------------
 
@@ -329,16 +424,36 @@ export function SessionLogger({
         <div className="mt-4 flex flex-col gap-4">
           {exercises.map((ex) => (
             <ExerciseBlock
-              key={ex.plannedId}
+              // Keyed by exercise, not plannedId: an exercise added mid-session has no
+              // prescription row, so plannedId is null for all of them and React would
+              // reuse one card's state for another.
+              key={ex.exerciseId}
               exercise={ex}
               drafts={drafts}
               setDrafts={setDrafts}
               isLogged={isLogged}
               onCommit={commitSet}
               onUndo={undoSet}
+              onSwap={running ? () => openPicker({ mode: "swap", exercise: ex }) : undefined}
+              onDrop={
+                running && ex.addedInSession && !hasAnyLoggedSet(ex)
+                  ? () => dropExercise(ex)
+                  : undefined
+              }
               disabled={pending || paused}
             />
           ))}
+
+          {running && (
+            <button
+              type="button"
+              onClick={() => openPicker({ mode: "add" })}
+              disabled={pending}
+              className="rounded-[16px] border border-dashed border-line px-4 py-4 text-center font-mono text-[12px] uppercase tracking-[0.12em] text-muted active:border-sage active:text-sage disabled:opacity-50"
+            >
+              + Add an exercise
+            </button>
+          )}
         </div>
       )}
 
@@ -360,6 +475,30 @@ export function SessionLogger({
           pending={pending}
           onTogglePause={togglePause}
           onFinish={finish}
+        />
+      )}
+
+      {picker && (
+        <ExercisePicker
+          title={picker.mode === "add" ? "Add an exercise" : "Swap this exercise"}
+          subtitle={
+            picker.mode === "swap"
+              ? `Replacing ${picker.exercise.name}`
+              : "Weights and reps come from your own history"
+          }
+          options={options ?? []}
+          // On a swap the exercise being replaced is not excluded — picking it back is a
+          // harmless no-op and the RPC rejects it with a readable message.
+          excludeIds={
+            new Set(
+              exercises
+                .filter((e) => picker.mode === "add" || e.exerciseId !== picker.exercise.exerciseId)
+                .map((e) => e.exerciseId),
+            )
+          }
+          loading={loadingOptions && options === null}
+          onPick={pick}
+          onCancel={() => setPicker(null)}
         />
       )}
     </main>
@@ -393,6 +532,8 @@ function ExerciseBlock({
   isLogged,
   onCommit,
   onUndo,
+  onSwap,
+  onDrop,
   disabled,
 }: {
   exercise: LoggerExercise;
@@ -401,6 +542,10 @@ function ExerciseBlock({
   isLogged: (exerciseId: string, setNumber: number) => boolean;
   onCommit: (ex: LoggerExercise, setNumber: number) => void;
   onUndo: (ex: LoggerExercise, setNumber: number) => void;
+  /** Undefined when the session is not open for changes, which hides the control. */
+  onSwap?: () => void;
+  /** Only offered for an addition with nothing logged against it yet. */
+  onDrop?: () => void;
   disabled: boolean;
 }) {
   /*
@@ -444,6 +589,37 @@ function ExerciseBlock({
             {exercise.sets} × {exercise.targetReps}
           </span>
         </div>
+
+        {(onSwap || onDrop || exercise.addedInSession) && (
+          <div className="flex items-center gap-2">
+            {exercise.addedInSession && (
+              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-sage">
+                added
+              </span>
+            )}
+            <span className="flex-1" />
+            {onSwap && (
+              <button
+                type="button"
+                onClick={onSwap}
+                disabled={disabled}
+                className="rounded-[8px] border border-line px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em] text-muted active:border-sage active:text-sage disabled:opacity-50"
+              >
+                Swap
+              </button>
+            )}
+            {onDrop && (
+              <button
+                type="button"
+                onClick={onDrop}
+                disabled={disabled}
+                className="rounded-[8px] border border-line px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em] text-muted active:border-alert active:text-alert disabled:opacity-50"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        )}
         {exercise.supersetGroup && (
           <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-mist">
             Superset {exercise.supersetGroup}
@@ -457,7 +633,7 @@ function ExerciseBlock({
       <div className="flex flex-col border-t border-line-2">
         {Array.from({ length: exercise.sets }, (_, i) => i + 1).map((setNumber) => {
           const logged = isLogged(exercise.exerciseId, setNumber);
-          const d = drafts[key(exercise.exerciseId, setNumber)];
+          const d = draftFor(drafts, exercise.exerciseId, setNumber, exercise);
           return (
             <div
               key={setNumber}

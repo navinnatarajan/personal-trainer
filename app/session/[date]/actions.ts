@@ -1,5 +1,6 @@
 "use server";
 
+import { assembleCoachContext } from "@/lib/coach/assemble";
 import { createClient, getUser } from "@/lib/supabase/server";
 
 /**
@@ -128,7 +129,142 @@ function friendly(message: string): string {
   if (/not running|not paused/i.test(message)) {
     return "That session is not running any more. Reload the page.";
   }
+  if (/logged set/i.test(message)) {
+    return message.replace(/^.*?has/, "That exercise has");
+  }
+  if (/swap an exercise for itself/i.test(message)) {
+    return "That is already the exercise in this slot.";
+  }
   if (/not signed in/i.test(message)) return "You are not signed in.";
   if (/does not exist/i.test(message)) return "That session could not be found.";
   return message;
+}
+
+/* ------------------------------------------------------------------ *
+ * In-session exercise changes
+ *
+ * Adding and swapping exercises mid-session. The numbers offered for a newly chosen
+ * exercise come from lib/progression.ts via the coach context — the same computation the
+ * week planner uses — so the logger can never suggest a weight the planner would
+ * disagree with. A second implementation here would drift within a week.
+ * ------------------------------------------------------------------ */
+
+export interface ExerciseOption {
+  exerciseId: string;
+  name: string;
+  muscleGroup: string;
+  unit: string;
+  movementType: string;
+  /** What progression says to use. Null when there is nothing to go on. */
+  suggestedWeight: number | null;
+  suggestedReps: string;
+  /** progression.ts's own justification, shown so the number is not a bare assertion. */
+  note: string;
+  hasHistory: boolean;
+}
+
+/**
+ * The exercise library with progression's suggestion for each one.
+ *
+ * Read with the user's own client so row-level security scopes it; the coach context is
+ * assembled rather than reimplemented, which costs a handful of queries once when the
+ * picker opens and buys exact agreement with the planner.
+ */
+export async function exerciseOptions(): Promise<ExerciseOption[]> {
+  const user = await getUser();
+  if (!user) return [];
+
+  const supabase = await createClient();
+
+  const [{ data: exercises }, ctx] = await Promise.all([
+    supabase
+      .from("exercises")
+      .select("id, name, muscle_group, unit, movement_type, preference")
+      .order("name"),
+    assembleCoachContext(supabase, { userId: user.id, currentWeek: 1 }),
+  ]);
+
+  const byId = new Map(ctx.progression.map((p) => [p.exerciseId, p]));
+
+  return (exercises ?? [])
+    // Excluded exercises are excluded for a reason the user gave; the picker is not a
+    // back door around their own preference.
+    .filter((e) => e.preference !== "excluded")
+    .map((e) => {
+      const p = byId.get(e.id);
+      const established = p !== undefined && p.action !== "establish_baseline";
+      return {
+        exerciseId: e.id,
+        name: e.name,
+        muscleGroup: e.muscle_group ?? "Other",
+        unit: e.unit ?? "lb",
+        movementType: e.movement_type ?? "accessory",
+        // A bodyweight movement has no weight to suggest, and nextWeight of 0 on an
+        // unestablished lift means "no baseline" rather than "zero pounds".
+        suggestedWeight:
+          e.unit === "BW" || p === undefined || p.nextWeight <= 0 ? null : p.nextWeight,
+        suggestedReps: p?.nextTargetReps ?? "8",
+        note: p?.reason ?? "",
+        hasHistory: established,
+      };
+    });
+}
+
+export async function addSessionExercise(args: {
+  sessionId: string;
+  option: ExerciseOption;
+  sets: number;
+  sortOrder?: number | null;
+}): Promise<Result> {
+  return callVoid("add_session_exercise", {
+    p_session_id: args.sessionId,
+    p_exercise_id: args.option.exerciseId,
+    p_target_weight: args.option.suggestedWeight,
+    p_target_reps: args.option.suggestedReps,
+    p_rest_sec: restFor(args.option.movementType),
+    p_coaching_note: args.option.note || null,
+    p_sets: args.sets,
+    p_replaces: null,
+    p_sort_order: args.sortOrder ?? null,
+  });
+}
+
+export async function removeSessionExercise(args: {
+  sessionId: string;
+  exerciseId: string;
+}): Promise<Result> {
+  return callVoid("remove_session_exercise", {
+    p_session_id: args.sessionId,
+    p_exercise_id: args.exerciseId,
+  });
+}
+
+export async function swapSessionExercise(args: {
+  sessionId: string;
+  outExerciseId: string;
+  option: ExerciseOption;
+  sets: number;
+  restSec: number;
+  sortOrder: number | null;
+}): Promise<Result> {
+  return callVoid("swap_session_exercise", {
+    p_session_id: args.sessionId,
+    p_out: args.outExerciseId,
+    p_in: args.option.exerciseId,
+    p_target_weight: args.option.suggestedWeight,
+    p_target_reps: args.option.suggestedReps,
+    // A swap-in inherits the rest it replaced: the slot's place in the session decides
+    // how long the rest should be more than the exercise does.
+    p_rest_sec: args.restSec,
+    p_coaching_note: args.option.note || null,
+    p_sets: args.sets,
+    p_sort_order: args.sortOrder,
+  });
+}
+
+/** Rest for an exercise the plan never prescribed, by how systemic it is. */
+function restFor(movementType: string): number {
+  if (movementType === "compound") return 105;
+  if (movementType === "core") return 45;
+  return 60;
 }

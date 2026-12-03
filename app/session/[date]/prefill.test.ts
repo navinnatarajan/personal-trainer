@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prefillReps, prefillWeight } from "./prefill";
+import { draftFor, prefillReps, prefillWeight } from "./prefill";
 
 /*
  * These guard the bug found on the first real gym session: the prescription was rendered
@@ -44,5 +44,36 @@ describe("prefillWeight", () => {
     expect(prefillWeight("lb", null)).toBe("");
     expect(prefillWeight("BW", null)).toBe("");
     expect(prefillWeight("BW", 0)).toBe("");
+  });
+});
+
+describe("draftFor", () => {
+  const ex = { unit: "lb", targetWeight: 140, targetReps: "10 per set" };
+
+  it("falls back to the prescription when nothing has been typed", () => {
+    expect(draftFor({}, "a", 1, ex)).toEqual({ weight: "140", reps: "10" });
+  });
+
+  // The case that makes this a fallback rather than seeded state: an exercise added
+  // mid-session arrives after the drafts map was built, and must still pre-fill.
+  it("pre-fills an exercise that was not there when the screen loaded", () => {
+    const drafts = { "planned:1": { weight: "125", reps: "8" } };
+    expect(draftFor(drafts, "added", 1, ex)).toEqual({ weight: "140", reps: "10" });
+  });
+
+  it("returns what was typed, including a deliberate blank", () => {
+    const drafts = { "a:1": { weight: "", reps: "7" } };
+    expect(draftFor(drafts, "a", 1, ex)).toEqual({ weight: "", reps: "7" });
+  });
+
+  it("keeps sets independent of each other", () => {
+    const drafts = { "a:2": { weight: "135", reps: "6" } };
+    expect(draftFor(drafts, "a", 1, ex)).toEqual({ weight: "140", reps: "10" });
+    expect(draftFor(drafts, "a", 2, ex)).toEqual({ weight: "135", reps: "6" });
+  });
+
+  it("pre-fills nothing for a prescription that is a sentence", () => {
+    const pullUp = { unit: "BW", targetWeight: null, targetReps: "stop 2 short of failure" };
+    expect(draftFor({}, "a", 1, pullUp)).toEqual({ weight: "", reps: "" });
   });
 });

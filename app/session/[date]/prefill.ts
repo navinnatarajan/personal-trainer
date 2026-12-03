@@ -25,3 +25,25 @@ export function prefillWeight(unit: string, targetWeight: number | null): string
   if (unit === "BW" || targetWeight === null) return "";
   return String(targetWeight);
 }
+
+/**
+ * The draft values for one set, falling back to the prescription.
+ *
+ * A fallback rather than seeding state on arrival. Exercises can appear mid-session now,
+ * and the alternative — an effect that notices new props and writes drafts for them — is
+ * a render/setState cascade of exactly the kind the rest of this screen was rewritten to
+ * avoid. Deriving the value costs nothing and cannot get out of sync.
+ */
+export function draftFor(
+  drafts: Record<string, { weight: string; reps: string }>,
+  exerciseId: string,
+  setNumber: number,
+  prescription: { unit: string; targetWeight: number | null; targetReps: string },
+): { weight: string; reps: string } {
+  const existing = drafts[`${exerciseId}:${setNumber}`];
+  if (existing) return existing;
+  return {
+    weight: prefillWeight(prescription.unit, prescription.targetWeight),
+    reps: prefillReps(prescription.targetReps),
+  };
+}

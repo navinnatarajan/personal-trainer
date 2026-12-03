@@ -69,11 +69,28 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
         .eq("session_id", live.id)
     : { data: [] };
 
+  // Exercises added to or removed from this session after it started. The prescription is
+  // immutable; what was actually trained is the prescription plus these.
+  const { data: changes } = live
+    ? await supabase
+        .from("session_exercise_changes")
+        .select(
+          "exercise_id, change, replaces_exercise_id, target_weight, target_reps, " +
+            "rest_sec, coaching_note, sets, sort_order, exercises(name, unit)",
+        )
+        .eq("session_id", live.id)
+    : { data: [] };
+
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const rows = (planned.planned_exercises ?? []) as any[];
-  const exercises: LoggerExercise[] = rows
-    .slice()
-    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+  const changeRows = (changes ?? []) as any[];
+
+  const removed = new Set(
+    changeRows.filter((c) => c.change === "removed").map((c) => c.exercise_id as string),
+  );
+
+  const fromPlan: LoggerExercise[] = rows
+    .filter((e) => !removed.has(e.exercise_id))
     .map((e) => ({
       plannedId: e.id,
       exerciseId: e.exercise_id,
@@ -86,7 +103,34 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
       supersetGroup: e.superset_group ?? null,
       tag: e.tag ?? null,
       coachingNote: e.coaching_note ?? "",
+      sortOrder: e.sort_order ?? 0,
+      addedInSession: false,
     }));
+
+  // An added exercise sorts to the position it was given — a swap-in inherits the slot it
+  // replaced — and falls to the end when it was a plain addition.
+  const lastPlanned = rows.reduce((m, e) => Math.max(m, e.sort_order ?? 0), 0);
+  const fromChanges: LoggerExercise[] = changeRows
+    .filter((c) => c.change === "added")
+    .map((c, i) => ({
+      plannedId: null,
+      exerciseId: c.exercise_id,
+      name: c.exercises?.name ?? "Unknown exercise",
+      unit: c.exercises?.unit ?? "lb",
+      sets: c.sets ?? 3,
+      targetWeight: c.target_weight === null ? null : Number(c.target_weight),
+      targetReps: c.target_reps ?? "8",
+      restSec: c.rest_sec ?? 60,
+      supersetGroup: null,
+      tag: null,
+      coachingNote: c.coaching_note ?? "",
+      sortOrder: c.sort_order ?? lastPlanned + 1 + i,
+      addedInSession: true,
+    }));
+
+  const exercises: LoggerExercise[] = [...fromPlan, ...fromChanges].sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  );
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   return (

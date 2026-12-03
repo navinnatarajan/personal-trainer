@@ -315,3 +315,81 @@ progression read a regression and deload him off weights he never reported perfo
 one is confirmed.
 
 Converts to training data if he recalls the real numbers.
+
+---
+
+## 2026-12-03 (evening) — the first real gym session
+
+"Successful run." 6 sets logged, 29.5 min against a 30 min budget, so the clock and the
+pause/resume lifecycle worked. Two functional problems, both reported, both now fixed.
+
+### 1. The prescription was a placeholder, not a value
+
+*"the prefilled numbers dont get selected when i hit the check box - i need to manually
+type in the wt and reps again."*
+
+**Diagnosis — exactly right, and a textbook bug.** Each set input rendered the target as
+its `placeholder` while its `value` stayed `""`:
+
+```tsx
+value={d?.weight ?? ""}                        // empty for every unlogged set
+placeholder={String(exercise.targetWeight)}    // looks identical, is not data
+```
+
+`drafts` was seeded only from sets *already logged*, so a fresh set had no entry. Ticking
+it hit the `!d?.weight` guard and failed with "Enter a weight before ticking the set" — so
+the only way through was retyping the number already on screen, weight and reps, once per
+set, one-handed. A placeholder styled to look like data is a lie about what will be
+submitted.
+
+Drafts now seed from the prescription as real values, with logged sets overwriting them.
+The rep parse is anchored to a **leading** integer, which is load-bearing: `target_reps` is
+free text — "10 per set", but also "stop 2 short of failure" — and a loose search for the
+first digit reads the latter as a two-rep target. Wrong, and plausible enough to ship.
+
+The parse is a fallback at read time rather than seeded state, because exercises can now
+appear mid-session and an effect that noticed new props and wrote drafts for them would be
+exactly the render/setState cascade this screen was rewritten to remove.
+
+### 2. No way to change the session once it started
+
+*"today i wanted to hit my inclined bicep curls too since i had done lat pull down
+yesterday, and i did incline bench instead of the incline hammer."*
+
+Both are ordinary training decisions, and the logger could express neither. Added
+`session_exercise_changes` plus three RPCs: a swap is one `removed` row and one `added` row
+linked by `replaces_exercise_id`, and the logger renders (planned + added) − removed.
+
+It persists rather than living in client state because gym wifi drops and phones lock, and
+a swap lost on reload leaves the prescribed exercise sitting there as undone work. It is
+also the signal the learning loop needs — "he swapped the Hammer incline for the barbell
+three weeks running" is a coaching rule proposal, and an exercise with no sets is ambiguous
+today between skipped, swapped, and not yet reached.
+
+The picker shows the weight and reps progression would prescribe plus its reason, taken
+from `assembleCoachContext` rather than a second implementation. A picker offering only
+names would move the remembering back onto the user, which is the friction the product
+exists to remove.
+
+Four refusals, each verified firing against the harness: removing an exercise with logged
+sets, swapping an exercise for itself, editing a finished session, and touching another
+user's session.
+
+### The data problem this already caused
+
+Today's session logged **115 × 10/10/8 against Incline Press (Hammer)**, which is
+prescribed at 45 and whose only baseline is 45. He reports having done barbell incline
+bench instead. With no swap available, the barbell work was recorded against the Hammer
+row — so progression will now read Hammer incline as a 115 lb lift and prescribe 120 next
+time.
+
+**Not corrected automatically.** 115 is also his old barbell incline working weight from
+the August workbook, which makes barbell the likely reading, but "likely" is not good
+enough to rewrite logged sets against a different exercise. Needs his confirmation.
+
+Also unlogged: the lat pulldown and leg press were prescribed and not recorded, and the
+bicep curls he says he did are absent entirely — there was no way to add them.
+
+### Deferred by request
+
+*"The rest were more UI so we can get to those later."*
