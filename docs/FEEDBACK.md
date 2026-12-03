@@ -185,3 +185,34 @@ and was confirmed to fail on the old code before being accepted.
 after PT"* cannot be applied — the model is never told which days PT falls on. The rule is
 stored and rendered into the prompt, but there is no data for it to act on. Not a
 regression; a gap between a rule and its input.
+
+### The same bug was in the validator, and two more remain
+
+Fixing the prompt exposed that `validatePlan` conflated the identical two cases, so a
+correct 45 lb prescription was reported as a violation. One bug, two consumers, and only
+one of them was fixed first — the lesson being that `establish_baseline` meaning two
+things is the actual defect, and every reader of it inherited the same mistake. Fixed the
+same way, and the stored draft was re-validated in place rather than regenerated, so the
+correction cost nothing.
+
+Three warnings on the 2026-12-03 draft are still false positives, both from gaps worth
+recording rather than patching under time pressure:
+
+1. **The validator does not know the coaching rules.** `Tricep Pushdown (Flat Bar) earned
+   52.5 lb but the plan says 45` fires because the model correctly obeyed the stored rule
+   *"hold at 40-45 lb and progress by reps, never by load."* Progression and the rules
+   layer can legitimately disagree, and when they do the rule wins — the validator needs
+   to consult `coaching_rules` before flagging a progression mismatch, or it will keep
+   reporting obedience as error.
+
+2. **The schema cannot express a rest day.** `sessions[].exercises` is `.min(1)`, so a
+   deliberate rest day cannot be emitted. The model satisfied the schema by inventing
+   *"Plank — optional, one 30-second hold, or skip entirely"*, which then trips "has no
+   compound lift" and "reserves no warmup time". The schema is forcing a lie. A rest day
+   needs to be representable — an `is_rest` flag, or an empty exercise list — with the
+   structural checks skipped for it.
+
+Two warnings on that draft are **correct and should stay**: Leg Press earned 275 lb and
+the plan prescribes 185 then 225. That is a deliberate override after ten weeks off a
+fractured ankle, reasoned in the week note. A warning is the right outcome — it is exactly
+the case a human should look at before committing.

@@ -213,11 +213,25 @@ export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {
             `${ex.target_weight ?? "none"}.`,
         );
       }
-      if (p.action === "establish_baseline" && ex.target_weight !== null) {
-        warnings.push(
-          `${ex.name} has no history, so the weight should be left for the user to find,` +
-            ` but the plan prescribes ${ex.target_weight} lb.`,
-        );
+      // establish_baseline covers two situations that want opposite prescriptions, and
+      // conflating them is a bug this validator shipped alongside the prompt: an exercise
+      // with no logged sets may still carry an imported baseline. Where one exists the
+      // weight is as non-negotiable as any other; only a genuinely unknown lift should
+      // reach the user weightless.
+      if (p.action === "establish_baseline") {
+        if (p.nextWeight > 0) {
+          if (ex.target_weight !== p.nextWeight) {
+            warnings.push(
+              `${ex.name} has a ${p.nextWeight} lb baseline but the plan says ` +
+                `${ex.target_weight ?? "none"}.`,
+            );
+          }
+        } else if (ex.target_weight !== null) {
+          warnings.push(
+            `${ex.name} has no history and no baseline, so the weight should be left for` +
+              ` the user to find, but the plan prescribes ${ex.target_weight} lb.`,
+          );
+        }
       }
     }
 
