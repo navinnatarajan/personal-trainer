@@ -300,3 +300,18 @@ Not inferred. This is the one input the coach needs and cannot derive.
 
 **2 Dec is unresolved.** The export has it as prescribed-only. If that session happened,
 it is a real session missing from the record.
+
+### 2 Dec resolved — confirmed, but as attendance only
+
+Navin confirmed on 3 Dec that the 2 Dec session happened. Recorded as a completed session
+with `data_quality = attendance_only` and no set rows.
+
+The distinction matters and is the reason the column exists. The export's 2 Dec rows are
+the **prescription** — pulldown 125 x3, fly/press 85 x3, leg press 220 x2, tricep 65 x2,
+lateral 17.5 x2 — with no recap. Several are *below* his earned numbers: 220 against 275 on
+leg press, 125 against 140 on pulldown. Writing them as `set_logs` would have had
+progression read a regression and deload him off weights he never reported performing.
+"The session happened" and "these were the weights" are separate claims, and only the first
+one is confirmed.
+
+Converts to training data if he recalls the real numbers.
