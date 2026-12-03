@@ -1,0 +1,249 @@
+# Session logger v2 — plan and recommendations
+
+Written 2026-12-03, after the first real gym session. Covers the ordering question, the
+eight follow-up items, and one correctness problem found while answering the first.
+
+---
+
+## 1. Does exercise order matter to the coach?
+
+**Yes, and your own data proves it with numbers.** Three sessions of incline bench at the
+same weight, nine days apart, verified in the imported history:
+
+| Date | Result | Position in session |
+|---|---|---|
+| 13 Nov | 125 × 8/8/8/7 | benched first |
+| 16 Nov | 125 × 8/8/**7/7** | after three sets of 250 lb leg press |
+| 20 Nov | 125 × 8/8/8/**8** | benched first and fresh |
+
+Same weight, same athlete, same movement. The only variable that moved was what came
+before it, and it cost two reps. A progression model that reads 16 Nov as a strength
+decline would deload you for being tired. So the conclusion is right.
+
+**But the premise needs correcting on one point: we already capture performed order, and
+more precisely than a reorder control would.** `set_logs.logged_at` is a per-set
+timestamp. Today's session, reconstructed from it alone:
+
+```
++ 0m00s  Incline Bench (BB)  set 1   115 × 10
++ 3m24s  Incline Bench (BB)  set 2   115 × 10
++ 5m27s  Incline Bench (BB)  set 3   115 × 8
++ 9m21s  Incline DB Curl     set 1   20 × 10
++11m21s  Incline DB Curl     set 2   20 × 10
++14m21s  Incline DB Curl     set 3   20 × 10
+```
+
+That is exact performed order, including interleaving, without anyone dragging anything.
+It also gives real rest intervals for free: 3m24s and 2m03s against a prescribed 90s.
+
+**The actual gap is that the coach is never told.** Verified: `ExerciseSession` in
+`lib/types.ts` carries `exerciseId`, `date`, `targetReps` and `sets` — no position. And
+nothing in `lib/coach/assemble.ts` or `lib/coach/prompts.ts` reads `logged_at` at all. The
+data has been collected and discarded.
+
+One caveat: `logged_at` only means "when it was performed" for sessions logged in the app.
+For the imported history it is the import timestamp, so ordering data starts accumulating
+from today, not retroactively.
+
+### Recommendation
+
+Three things, in descending value:
+
+1. **Send performed order and inter-set rest to the coach.** Add `position` (the set's
+   rank within its session) to `ExerciseSession`, derive it from `logged_at`, and render it
+   in the prompt alongside the numbers. Small, self-contained, and it closes the loop the
+   original plan described but never built: *"your 30-minute sessions are averaging 41
+   minutes — rest is running 2× the plan."*
+2. **Stop an unrepresentative session becoming the progression reference** — see §3, which
+   is the same problem your question points at, arriving from a different direction.
+3. **Reorder in the UI** — worth doing, but as navigation rather than data capture. See §2.
+
+---
+
+## 2. Reorder: recommend against drag-and-drop
+
+You asked for hold-to-select and drag. **I would not build that, and I would build
+something that solves the same problem better.**
+
+Against touch drag:
+
+- Drag-versus-scroll inside a scrolling list is the most bug-prone interaction on mobile.
+  Distinguishing "holding to drag" from "starting to scroll" is a timing heuristic, and it
+  gets it wrong often enough to be noticed.
+- It is roughly 150 lines of pointer-event handling with no library, and the failure mode
+  is an accidental reorder with chalky hands mid-set.
+- It solves only navigation. The order the coach needs comes from `logged_at` either way.
+
+Instead: **collapse the exercise list into an accordion** — only the exercise you are
+working on is expanded, the rest are one-line rows showing name, sets and weight. Tap to
+expand. Add an explicit **"Do this next"** control on any collapsed row, which moves it to
+the top of the undone work.
+
+This is better because:
+
+- It solves **item 2 as well** (page is text-heavy). The density problem and the navigation
+  problem are the same problem: four fully expanded cards with coaching notes is a wall,
+  and finding the one you want means scrolling past three you don't.
+- One tap, large target, no gesture to misread.
+- Position is a number, so it persists in `session_exercise_changes.sort_order` — the
+  column already exists.
+
+**Your call.** If you would rather have the drag, say so and I will build it; the
+reasoning above is a recommendation, not a refusal.
+
+---
+
+## 3. A correctness problem found while answering
+
+Your question is about fatigue confounding a number. The same mechanism bites harder from
+a different angle, and it hit **today**.
+
+`lib/progression.ts` takes the **most recent** session for a lift as the reference,
+unconditionally. Today you did incline bench at 115 × 10/10/8 — deliberately light, coming
+back from illness. You earned **130** on 20 November. Progression now says:
+
+```
+Incline Bench (BB)   add_reps  ->  115 lb
+  "10/10/8 at 115 lb against a target of 10. Stay at 115 lb until every set reaches 10."
+```
+
+A deliberate deload has become the new working weight, costing 15 lb. It will do this
+every time you train light while ill, train in a crowded gym, or train a lift late in a
+session when it was meant to be first.
+
+### Recommendation
+
+Mark the session, not the lift. Add `sessions.representative boolean default true`, set it
+false for a session the user flags as a deliberately easy one, and have progression select
+the most recent **representative** session as its reference while still showing the light
+session in history.
+
+Rejected alternative: inferring it automatically from a weight drop. That cannot
+distinguish a deload from a genuine regression, and guessing wrong in the regression
+direction means loading a weight he cannot lift.
+
+This is a correctness issue rather than a cosmetic one, which is why it is ranked above
+most of §4.
+
+---
+
+## 4. The eight items
+
+| # | Item | Verdict | Effort |
+|---|---|---|---|
+| 1 | Timer bar does not pop | Build, as a progress bar | S |
+| 2 | Too much text | Build, via the accordion in §2 | M |
+| 3 | Tone options | Build two, not four | M |
+| 4 | Audio session readout | Build with browser TTS | M |
+| 5 | Rest-timer beep / voice | **Build first** | S |
+| 6 | No way home from recap | Build, trivial | XS |
+| 7 | Dashboard | Build as `/review`, not as `/` | L |
+| 8 | Exercise thumbnails | **Recommend not building** | — |
+
+### 1. Timer bar
+
+Currently `bg-surface-2/95` with the time in `text-bone` — both a half-step from the page
+background, which is why it disappears. Rather than just saturating it, **make it a
+progress bar**: a `sage` fill advancing toward the time budget, turning `clay` past it.
+That fixes the contrast and adds the one number the bar is missing — how much of the budget
+is left — instead of only being louder.
+
+### 5. Rest-timer cue — do this first
+
+Best value-per-hour in the list. The timer already stores a deadline rather than a
+countdown, so the cue is a scheduled beep at a known time.
+
+Two technical notes that decide whether this works:
+
+- **iOS requires a user gesture to unlock audio.** The `AudioContext` must be created and
+  resumed inside the Start tap, or the first beep is silently dropped. This is the whole
+  risk in the item.
+- A WebAudio oscillator beep is a few lines and needs no asset. A spoken "let's go" uses
+  the same `SpeechSynthesis` path as item 4, so build the beep now and let the voice ride
+  on the tone work.
+
+### 3. Tone options
+
+Ship **professional** and **sassy**; leave the two gym-bro variants until you have used the
+first two. Four voices is four prompt variants to read and judge, and you will not form an
+opinion on the fourth before tiring of choosing.
+
+Implementation note that matters for cost: tone must go in the **volatile** context block,
+not the cached system prefix. The system prompt and exercise library are cache breakpoints;
+putting a per-user tone in front of them gives every tone its own cache entry and
+invalidates everything after it.
+
+### 4. Audio readout
+
+`SpeechSynthesis` — free, offline, no API call, no cost. The voice is robotic; that is the
+honest trade for zero infrastructure. If it grates, generated TTS audio is a later upgrade
+and the interface does not change.
+
+Scope it to the **recap**, not a running commentary. A summary read once when you finish is
+useful; narration during a session is noise.
+
+### 6. Home from the recap
+
+Verified: the recap screen renders no link out at all. One `Link`.
+
+### 7. Dashboard
+
+Here I want to push back on the shape, not the need.
+
+`/` is currently the Lift page, and its header comment states the rationale: *"One job: get
+from standing in the gym doorway to the first set without reading... saying that plainly
+beats a dashboard full of empty tiles."* That is still right, and it is the thing the app
+is best at. Putting a dashboard between you and the first set would spend the app's best
+property on a screen you read once a week.
+
+**Build the dashboard as `/review`, and keep `/` as Lift.** Item 6 then closes the loop:
+finishing a session lands you on the recap, which offers "See the week" into `/review`.
+
+The reason `/review` was deferred has now expired. The comment says it answers questions
+needing months of data, and designing against imagined numbers is bad. There are now **25
+sessions and 230 sets**, real session durations, and a median of 32 minutes. It can be
+designed against actual numbers.
+
+First version should answer three questions and no more: *am I getting stronger* (earned
+increases over time), *am I turning up* (sessions per week against planned), *are the plans
+honest* (actual duration against budget — newly possible). Volume stays out; you removed it
+once already as not actionable.
+
+### 8. Thumbnails — recommend not building
+
+You said you were not keen and wanted to see it first. I agree with the instinct:
+
+- 37 exercises need 37 images that are correctly licensed, visually consistent, and show
+  the right machine variant. Getting "Incline Press (Hammer)" distinguishable from
+  "Incline Bench (BB)" in a 40px thumbnail is a real illustration brief, not a stock
+  lookup.
+- They would be decorative. You know what these lifts are; the image carries no
+  information you lack.
+- The complaint underneath is density, and §2 fixes that by removing text rather than
+  adding pictures beside it.
+
+**Cheaper alternative if you want visual texture:** a muscle-group colour accent on each
+block, using the palette you already have. It is free, it carries information, and it makes
+the list scannable by body part. I would try that before commissioning artwork.
+
+---
+
+## 5. Recommended sequence
+
+1. **Tonight, small and all friction you hit today:** rest cue (5), timer progress bar (1),
+   home from recap (6).
+2. **Next:** accordion and density (2), with "do this next" ordering (§2).
+3. **Then, correctness:** performed order to the coach (§1.1), representative-session flag
+   (§3).
+4. **Then:** tone (3), followed by audio readout (4), which depends on it.
+5. **Its own phase:** the `/review` dashboard (7).
+6. **Not building:** thumbnails (8), unless the colour accent proves insufficient.
+
+Steps 1 and 2 are what make the logger pleasant. Step 3 is what makes it correct. Putting
+3 before 2 would be defensible; putting 5 before either would not.
+
+## 6. Open decisions
+
+1. **Drag versus accordion plus "do this next".** My recommendation is the latter, for the
+   reasons in §2. This is the one choice that changes what gets built.
+2. Which second tone — I assumed sassy, as the two you listed first.
