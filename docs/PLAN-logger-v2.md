@@ -327,3 +327,33 @@ each label against the real calendar weekday: Thu 03, Fri 04, Sat 05, Sun 06, to
 This is the second mockup bug of the same shape — fabricated structure that looked
 plausible — and both times the generated file caught what the source did not. It is the
 argument for generating mockups from real data rather than writing them.
+
+## Review round 2 on the Lift mockup
+
+**"What happens when I click one of these days?"** Nothing, which was a fair catch — the
+strip was decoration. The day rows are no longer `details` elements, because a `details`
+cannot be opened from elsewhere on the page. One hidden radio per training day, with both
+the strip chip and the row header as labels for it, so either opens that day. Still no
+JavaScript; `:has()` does the selection.
+
+**Check-in indicator and CTA.** `profiles.checkin_dow` is 7, so Sunday carries a clay ring
+in the strip — a ring rather than another colour, so it reads as a different *kind* of
+thing from a training day rather than a fourth training state. Below the strip sits a row
+reading *"Check in Sun · 2 days away · builds week 15"*.
+
+It is deliberately quiet until it is actually due: the pill says "Remind me" at two days
+out and becomes "Start check-in" on the day or once overdue, when the heading also changes
+to say how many days late it is. A call to action that shouts two days early is one you
+learn to ignore, which is exactly how the nutrition ask failed — and that failure is a
+stored coaching rule, so repeating the shape of it here would be a mistake the app has
+already been told about.
+
+This is the right home for it: Lift is the screen the app opens on, the check-in is what
+produces next week's plan, and nothing anywhere reminded anyone it was due.
+
+**Header renamed to "Coach's advice"** — his own words from the parallel thread, which beat
+the alternatives I was weighing.
+
+**A layout bug found in the same pass.** The strip was a fixed seven-column grid, but this
+plan is a four-day mid-week replan, so the cells were squeezed into the left four-sevenths
+of the screen. Columns now match the days the plan actually covers.

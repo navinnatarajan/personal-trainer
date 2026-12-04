@@ -33,7 +33,7 @@ const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_
 });
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const [{ data: plan }, { data: planned }, { data: done }] = await Promise.all([
+const [{ data: plan }, { data: planned }, { data: done }, { data: profile }] = await Promise.all([
   db
     .from("week_plans")
     .select("id, week_number, starts_on, ends_on, notes")
@@ -53,6 +53,7 @@ const [{ data: plan }, { data: planned }, { data: done }] = await Promise.all([
     .from("sessions")
     .select("planned_session_id, date, status, active_ms, set_logs(id)")
     .eq("user_id", USER),
+  db.from("profiles").select("checkin_dow, display_name").eq("id", USER).maybeSingle(),
 ]);
 
 if (!plan) throw new Error("No active plan — nothing to mock.");
@@ -148,6 +149,9 @@ const todaySession = sessions.find((s) => s.date === TODAY) ?? null;
  * The range is the plan's own, so a partial week shows four cells rather than three blanks.
  */
 const DOW_FROM_DATE = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** ISO weekday the user checks in on: 1 is Monday, 7 is Sunday. */
+const CHECKIN_DOW = (profile?.checkin_dow ?? 7) as number;
+const isoDow = (d: Date) => (d.getUTCDay() === 0 ? 7 : d.getUTCDay());
 const STRIP = (() => {
   const out: Array<{
     date: string;
@@ -155,6 +159,7 @@ const STRIP = (() => {
     trains: boolean;
     done: boolean;
     isToday: boolean;
+    isCheckin: boolean;
   }> = [];
   for (
     let d = new Date(`${plan.starts_on}T00:00:00Z`);
@@ -169,6 +174,7 @@ const STRIP = (() => {
       trains: Boolean(s && !s.isRest),
       done: s?.status === "completed",
       isToday: date === TODAY,
+      isCheckin: isoDow(d) === CHECKIN_DOW,
     });
   }
   return out;
@@ -188,11 +194,18 @@ const STRIP = (() => {
  */
 type Session = (typeof sessions)[number];
 
-/** One collapsible day row. Shared by every group so they cannot drift apart. */
+/**
+ * One day row: a label plus a body, not a details element.
+ *
+ * A details element cannot be opened from somewhere else on the page, and the strip chips
+ * have to open the matching day — "what happens when I click one of these?" was a fair
+ * question, and the answer was nothing. One hidden radio per day, with both the chip and
+ * the row header as labels for it, makes the two controls open the same thing. Still no
+ * JavaScript.
+ */
 function dayRow(s: Session): string {
   const missed = s.date < TODAY && s.status !== "completed" && !s.isRest;
-  return `<details class="day">
-    <summary>
+  return `<label class="day r-${s.date}" for="sel-${s.date}">
       <span class="when"><b>${esc(s.dow)}</b><span>${esc(s.date.slice(5))}</span></span>
       <span class="what">
         <b>${esc(theme(s.name))}</b>
@@ -220,8 +233,8 @@ function dayRow(s: Session): string {
               : ""
         }
       </span>
-    </summary>
-    <div class="body">
+    </label>
+    <div class="dbody b-${s.date}">
       <p class="why2">${esc(subtitle(s.name) || s.headline)}</p>
       ${
         s.isRest
@@ -264,9 +277,40 @@ function dayRow(s: Session): string {
           : ""
       }`
       }
-    </div>
-  </details>`;
+    </div>`;
 }
+
+/*
+ * The check-in reminder.
+ *
+ * This is the first screen the app opens on, so the weekly ritual belongs here — it is
+ * the thing that produces next week's plan, and nothing currently reminds anyone it is
+ * due. Deliberately quiet until it is actually due: a call to action that shouts two days
+ * early is one you learn to ignore, which is how the nutrition ask failed.
+ */
+const CHECKIN = (() => {
+  const cell = STRIP.find((c) => c.isCheckin);
+  if (!cell) return null;
+  const days = Math.round(
+    (new Date(`${cell.date}T00:00:00Z`).getTime() - new Date(`${TODAY}T00:00:00Z`).getTime()) /
+      86_400_000,
+  );
+  if (days > 0) {
+    return {
+      label: `Check in ${cell.dow}`,
+      sub: `${days} day${days === 1 ? "" : "s"} away · builds week ${plan.week_number + 1}`,
+      cta: "Remind me",
+    };
+  }
+  return {
+    label: days === 0 ? `Check in today` : `Check-in is ${-days} day${-days === 1 ? "" : "s"} overdue`,
+    sub: `Builds week ${plan.week_number + 1} from what you logged`,
+    cta: "Start check-in",
+  };
+})();
+
+/** Dates with a real session, so only those get a radio and the CSS rules for it. */
+const SELECTABLE = sessions.filter((s) => !s.isRest).map((s) => s.date);
 
 const rest = sessions.filter((s) => s.date !== TODAY);
 const GROUPS = [
@@ -310,7 +354,9 @@ const html = `<title>Lift</title>
            text-transform:uppercase;color:var(--steel)}
 
   /* ---- week strip: the whole week in one glance, no scrolling ---- */
-  .strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:16px}
+  /* Columns match the days the plan actually covers: this one is a four-day mid-week
+     replan, and a fixed seven would squeeze it into the left half of the screen. */
+  .strip{display:grid;grid-template-columns:repeat(${STRIP.length},1fr);gap:4px;margin-top:16px}
   .d{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 0 6px;
      border-radius:10px;border:1px solid transparent;background:var(--surface);
      text-decoration:none;color:inherit}
@@ -321,6 +367,18 @@ const html = `<title>Lift</title>
   .dd{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
   .pip{width:16px;height:3px;border-radius:2px;background:var(--line)}
   .pip.done{background:var(--moss)}
+  /* Check-in day: a ring rather than another colour, so it reads as a different kind of
+     thing from a training day rather than a fourth training state. */
+  .d.checkin{box-shadow:inset 0 0 0 1px var(--clay)}
+  .ci{display:flex;align-items:center;gap:9px;margin-top:10px;padding:10px 12px;
+      border:1px solid var(--clay);border-radius:12px;background:var(--surface);
+      text-decoration:none;color:inherit}
+  .ci b{font-size:13px;font-weight:600;line-height:1.25;display:block}
+  .ci span{font-family:var(--mono);font-size:10px;letter-spacing:.08em;
+           text-transform:uppercase;color:var(--steel)}
+  .ci .pill{margin-left:auto;border:1px solid var(--clay);border-radius:999px;
+            padding:6px 11px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;
+            text-transform:uppercase;color:var(--clay);white-space:nowrap}
 
   /* ---- today ---- */
   .hero{margin-top:14px;border-radius:18px;background:var(--sage);color:var(--ink);
@@ -344,13 +402,18 @@ const html = `<title>Lift</title>
   /* ---- the rest of the week, one line each until tapped ---- */
   h2{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.16em;
      text-transform:uppercase;color:var(--steel);margin:24px 0 8px}
-  details.day{border:1px solid var(--line);border-radius:14px;background:var(--surface);
-              margin-bottom:6px;overflow:hidden}
-  details.day[open]{border-color:var(--sage)}
-  details.day summary{list-style:none;cursor:pointer;display:grid;
-                      grid-template-columns:38px 1fr auto;gap:11px;align-items:center;
-                      padding:11px 13px}
-  details.day summary::-webkit-details-marker{display:none}
+  .dsel{position:absolute;opacity:0;pointer-events:none}
+  label.day{display:grid;grid-template-columns:38px 1fr auto;gap:11px;align-items:center;
+            padding:11px 13px;cursor:pointer;background:var(--surface);
+            border:1px solid var(--line);border-radius:14px;margin-bottom:6px}
+  .dbody{display:none;background:var(--surface);border:1px solid var(--sage);
+         border-top:0;border-radius:0 0 14px 14px;margin:-12px 0 6px;padding:11px 13px 13px}
+  ${SELECTABLE.map(
+    (d) =>
+      `.wrap:has(#sel-${d}:checked) .r-${d}{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}\n` +
+      `  .wrap:has(#sel-${d}:checked) .b-${d}{display:block}\n` +
+      `  .wrap:has(#sel-${d}:checked) .c-${d}{border-color:var(--sage);background:var(--surface-2)}`,
+  ).join("\n  ")}
   .when{display:flex;flex-direction:column;gap:1px}
   .when b{font-family:var(--mono);font-size:12px;font-weight:600;line-height:1}
   .when span{font-family:var(--mono);font-size:9px;color:var(--steel)}
@@ -362,7 +425,6 @@ const html = `<title>Lift</title>
   .doneflag{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;
             color:var(--moss)}
 
-  .body{border-top:1px solid var(--line);padding:11px 13px 13px}
   .why2{font-size:12.5px;line-height:1.45;color:var(--muted);margin:0 0 10px}
   .ex{display:grid;grid-template-columns:3px 1fr auto;gap:9px;align-items:baseline;
       padding:7px 0;border-bottom:1px solid var(--line-soft)}
@@ -388,6 +450,14 @@ const html = `<title>Lift</title>
 </div>
 
 <div class="wrap">
+  <!--
+    One hidden radio per day with a session. Both the strip chip and the day row are
+    labels for it, so tapping either opens that day — which is what the strip was missing.
+  -->
+  ${SELECTABLE.map(
+    (d) => `<input type="radio" name="day" id="sel-${d}" class="dsel">`,
+  ).join("\n  ")}
+
   <header>
     <span class="eyebrow">Navin</span>
     <span class="eyebrow">Week ${plan.week_number}</span>
@@ -398,16 +468,32 @@ const html = `<title>Lift</title>
     coloured pip for a training day, green once it is done, today outlined.
   -->
   <div class="strip">
-    ${STRIP.map(
-      (c) => `<span class="d${c.isToday ? " today" : ""}${c.trains ? "" : " off"}">
+    ${STRIP.map((c) =>
+      c.trains
+        ? `<label class="d c-${c.date}${c.isToday ? " today" : ""}${
+            c.isCheckin ? " checkin" : ""
+          }" for="sel-${c.date}">
       <span class="dl">${esc(c.dow)}</span>
       <span class="dd">${esc(c.date.slice(8))}</span>
-      <span class="pip${c.done ? " done" : ""}"${
-        c.trains ? "" : ' style="background:transparent"'
-      }></span>
+      <span class="pip${c.done ? " done" : ""}"></span>
+    </label>`
+        : `<span class="d off${c.isToday ? " today" : ""}${c.isCheckin ? " checkin" : ""}">
+      <span class="dl">${esc(c.dow)}</span>
+      <span class="dd">${esc(c.date.slice(8))}</span>
+      <span class="pip" style="background:transparent"></span>
     </span>`,
     ).join("\n    ")}
   </div>
+
+  ${CHECKIN
+    ? `<a class="ci" href="#">
+    <span>
+      <b>${esc(CHECKIN.label)}</b>
+      <span>${esc(CHECKIN.sub)}</span>
+    </span>
+    <span class="pill">${esc(CHECKIN.cta)}</span>
+  </a>`
+    : ""}
 
   ${
     todaySession && !todaySession.isRest
@@ -450,7 +536,7 @@ const html = `<title>Lift</title>
     .join("\n  ")}
 
   <div class="weeknote">
-    <span class="eyebrow">Why this week looks like this</span>
+    <span class="eyebrow">Coach's advice</span>
     <p style="margin-top:6px">${esc(
       (plan.notes ?? "").split(/(?<=\.)\s+/).slice(0, 2).join(" ") || "No note.",
     )}</p>
