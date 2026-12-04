@@ -20,6 +20,7 @@ function context(): CoachContext {
       excluded: [],
       anchors: [],
       favourites: [],
+      tone: "professional" as const,
       durableConstraints: null,
     },
     goals: {

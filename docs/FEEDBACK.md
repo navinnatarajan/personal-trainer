@@ -393,3 +393,93 @@ bicep curls he says he did are absent entirely — there was no way to add them.
 ### Deferred by request
 
 *"The rest were more UI so we can get to those later."*
+
+---
+
+## 2026-12-03 (late) — logger v2
+
+Built everything in `PLAN-logger-v2.md` except the dashboard, which he asked to hold.
+Drag-to-reorder and exercise thumbnails were both dropped on his agreement.
+
+### An unrepresentative session must not *lower* the reference, not "be ignored"
+
+The first implementation excluded a flagged session from progression entirely. Verified
+against live data, that was wrong in both directions on the very session that motivated it.
+
+3 December contained a 115 lb bench against 125 earned eleven days earlier — a real
+deload. It also contained curls at 20 lb for 10/10/10 against a previous 10/8/8 at the
+*same* 20 lb — not light at all, and a genuine progression. Ignoring the session restored
+the bench to 130 and silently threw the curl increase away, dropping it from 22.5 back to
+20.
+
+So the rule is weight-aware: an unrepresentative session is still used when the weight it
+used is at least that of the last representative session for that lift. At that point it
+is not a deload *for that exercise*, whatever it was for the session. Both outcomes now
+verified live — bench 130, curl 22.5.
+
+This is why the flag is per-session rather than per-exercise: a per-exercise flag asks for
+a judgement on every lift and would not get answered, and the weight comparison recovers
+the granularity for free.
+
+### Rest cue: scheduled on the audio clock, not a timer
+
+The first version polled the deadline in an effect and called `setState` on expiry, which
+the linter correctly rejected as a cascade. The replacement is better than the thing it
+replaced: the cue is scheduled on the `AudioContext` at an absolute time the moment the
+rest begins.
+
+That matters beyond tidiness. A phone locks during almost every rest, and browsers throttle
+or suspend background timers — a `setTimeout` beep arrives late or not at all, exactly when
+the cue is most needed. WebAudio start times are sample-accurate and rendered on the audio
+thread, so the beep lands on time with the screen off. No polling, no state to clear.
+
+**The iOS trap, which is the whole risk in the feature:** audio will not play from a
+context that was not created during a user gesture, and a beep on a suspended context is
+dropped silently — no error, no sound. `unlockAudio()` therefore runs synchronously inside
+the Start tap, before any `await`. Moving it after the await would put it outside the
+gesture and mute every cue for the session.
+
+### Accordion instead of reorder
+
+Only the exercise in hand is expanded; the rest are one-line rows with a `2/3` progress
+count. Which one is open is derived at render from the first with work left, so finishing
+an exercise moves the open card along without an effect writing state; an explicit tap
+pins it.
+
+This was proposed as the answer to *both* the density complaint and the reorder request, on
+the grounds that they are the same complaint. "Do this next" persists in
+`session_exercise_order` — a separate table rather than a third enum value, because
+`alter type ... add value` interacts badly with the `--single-transaction` the harness uses,
+and that experiment has already been run once.
+
+`planned_exercises.sort_order` is never rewritten. It is the coach's intent and the
+baseline the learning loop compares against.
+
+### Volume is gone from the recap
+
+Not in the reported list, but found while rebuilding it: the recap still showed total
+volume, which he removed once already as *"that metric doesn't mean anything to a normal
+person."* Replaced with lifts touched against lifts planned, which says whether the session
+was the one that was planned.
+
+### Tone
+
+Two voices, professional and sassy. The sassy prompt carries hard limits — never alter a
+number to make a line land, never mock an injury, drop the edge entirely when the news is
+genuinely bad — because the voice is the only thing that should be changing.
+
+Rendered into the **volatile** context block. Verified that `renderContext` output goes to
+`messages` while `cache_control` sits on the `system` blocks, so tone cannot invalidate the
+shared prompt cache.
+
+### Spoken recap
+
+`SpeechSynthesis`: free, offline, no key, no per-session cost, robotic voice. Scoped to the
+recap rather than running commentary. The facts are computed from the session rather than
+generated, so the voice cannot invent a lift that was not done, and it reports "hit the
+target on every set" rather than "earned an increase" — the increase is progression's
+decision and restating it here would be a second copy of the rule.
+
+### Still open
+
+Item 7, the dashboard. Design spec in `PLAN-review-dashboard.md`.

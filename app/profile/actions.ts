@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 
+import { isTone } from "@/lib/coach/tone";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { assembleCoachContext, todayInTimezone } from "@/lib/coach/assemble";
 import { extractProposals, type Consolidation, type Proposal } from "@/lib/coach/consolidate";
@@ -74,6 +75,7 @@ export interface ProfileEdits {
   durableConstraints: string | null;
   goals: string[];
   splitPreference: string;
+  tone: string;
   activities: Array<{ name: string; dows: number[]; intensity: string }>;
 }
 
@@ -99,6 +101,9 @@ export async function saveProfile(edits: ProfileEdits): Promise<Result> {
       durable_constraints: edits.durableConstraints,
       goals: edits.goals,
       split_preference: edits.splitPreference,
+      // Validated rather than passed through: this reaches an enum column, and a bad
+      // value from a stale client should fall back rather than fail the whole save.
+      tone: isTone(edits.tone) ? edits.tone : "professional",
       updated_at: new Date().toISOString(),
     })
     .eq("id", user.id);

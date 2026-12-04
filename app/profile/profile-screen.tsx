@@ -1,5 +1,7 @@
 "use client";
 
+import { isTone, TONE_BLURB, TONE_LABEL, TONES } from "@/lib/coach/tone";
+
 import { useState, useTransition } from "react";
 
 import {
@@ -391,6 +393,29 @@ export function ProfileScreen({
             </button>
           ))}
         </div>
+
+
+        <Label>Coaching voice</Label>
+        <div className="grid grid-cols-2 gap-[6px]">
+          {TONES.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => update({ tone: t })}
+              aria-pressed={edits.tone === t}
+              className={`rounded-[10px] border px-3 py-2.5 font-sans text-[12.5px] font-semibold ${
+                edits.tone === t
+                  ? "border-sage bg-sage text-ink"
+                  : "border-line bg-card-2 text-muted"
+              }`}
+            >
+              {TONE_LABEL[t]}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
+          {TONE_BLURB[(isTone(edits.tone) ? edits.tone : "professional")]}
+        </p>
       </Section>
 
       {/* ---------- constraints ---------- */}

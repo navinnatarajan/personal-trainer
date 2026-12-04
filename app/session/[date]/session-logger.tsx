@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import {
@@ -13,11 +14,15 @@ import {
   addSessionExercise,
   exerciseOptions,
   removeSessionExercise,
+  setSessionExerciseOrder,
+  setSessionRepresentative,
   swapSessionExercise,
   type ExerciseOption,
 } from "./actions";
 import { ExercisePicker } from "./exercise-picker";
 import { draftFor, prefillReps, prefillWeight } from "./prefill";
+import { scheduleRestCue, speak, stopSpeaking, unlockAudio } from "@/lib/audio/cue";
+import { spokenRecap, type Tone } from "@/lib/coach/tone";
 
 /**
  * The logging screen.
@@ -58,6 +63,8 @@ interface LiveSession {
   pausedMs: number;
   pausedAt: string | null;
   activeMs: number | null;
+  /** False once the user says this session did not reflect their current capacity. */
+  representative: boolean;
 }
 
 interface LoggedSet {
@@ -85,6 +92,7 @@ export function SessionLogger({
   exercises,
   initialSession,
   initialSets,
+  tone,
 }: {
   date: string;
   dow: string;
@@ -97,6 +105,7 @@ export function SessionLogger({
   exercises: LoggerExercise[];
   initialSession: LiveSession | null;
   initialSets: LoggedSet[];
+  tone: Tone;
 }) {
   const router = useRouter();
   const [session, setSession] = useState(initialSession);
@@ -166,6 +175,13 @@ export function SessionLogger({
 
   function begin() {
     setError(null);
+    // Unlock audio HERE, synchronously inside the tap, before any await.
+    //
+    // iOS will not play audio from a context that was not created during a user gesture,
+    // and a beep scheduled on a suspended context is dropped silently — no error, nothing
+    // to debug from. Moving this after the await would put it outside the gesture and
+    // every rest cue for the session would be mute.
+    unlockAudio();
     startTransition(async () => {
       const res = await startSession(plannedSessionId);
       if (!res.ok || !res.sessionId) {
@@ -181,6 +197,7 @@ export function SessionLogger({
         pausedMs: 0,
         pausedAt: null,
         activeMs: null,
+        representative: true,
       });
     });
   }
@@ -224,6 +241,57 @@ export function SessionLogger({
       setSession((s) => (s ? { ...s, status: "completed", activeMs: elapsedMs } : s));
     });
   }
+
+  /*
+   * Which exercise is expanded.
+   *
+   * Null means "the first one with work left", computed at render rather than stored, so
+   * finishing an exercise moves the open card along without an effect writing state. An
+   * explicit tap pins it until the user taps another.
+   */
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [cuesOn, setCuesOn] = useState(true);
+
+  const firstUndone =
+    exercises.find((ex) => {
+      const logged = sets.filter((s) => s.exerciseId === ex.exerciseId).length;
+      return logged < ex.sets;
+    }) ?? exercises[exercises.length - 1];
+  const expandedId = pinnedId ?? firstUndone?.exerciseId ?? null;
+
+  function doThisNext(ex: LoggerExercise) {
+    if (!session) return;
+    // One below the current minimum, so it lands first without renumbering everything.
+    const next = Math.min(...exercises.map((e) => e.sortOrder)) - 1;
+    setPinnedId(ex.exerciseId);
+    startTransition(async () => {
+      const res = await setSessionExerciseOrder({
+        sessionId: session.id,
+        exerciseId: ex.exerciseId,
+        sortOrder: next,
+      });
+      if (!res.ok) {
+        setError(res.error ?? "Could not reorder that.");
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  /*
+   * Schedules the end-of-rest cue, cancelling any rest already running.
+   *
+   * The cancel matters: ticking the next set before the previous rest expires would
+   * otherwise leave two beeps queued, and they would arrive during the set.
+   */
+  const cancelCue = useRef<(() => void) | null>(null);
+  const onRestScheduled = useCallback(
+    (sec: number) => {
+      cancelCue.current?.();
+      cancelCue.current = cuesOn ? scheduleRestCue(sec) : null;
+    },
+    [cuesOn],
+  );
 
   /*
    * The mid-session exercise picker.
@@ -378,6 +446,9 @@ export function SessionLogger({
         budgetMin={budgetMin}
         sets={sets}
         exercises={exercises}
+        tone={tone}
+        sessionId={session?.id ?? null}
+        representative={session?.representative ?? true}
       />
     );
   }
@@ -434,6 +505,12 @@ export function SessionLogger({
               isLogged={isLogged}
               onCommit={commitSet}
               onUndo={undoSet}
+              expanded={ex.exerciseId === expandedId}
+              onExpand={() => setPinnedId(ex.exerciseId)}
+              onDoThisNext={
+                running && ex.exerciseId !== expandedId ? () => doThisNext(ex) : undefined
+              }
+              onRestScheduled={onRestScheduled}
               onSwap={running ? () => openPicker({ mode: "swap", exercise: ex }) : undefined}
               onDrop={
                 running && ex.addedInSession && !hasAnyLoggedSet(ex)
@@ -475,6 +552,8 @@ export function SessionLogger({
           pending={pending}
           onTogglePause={togglePause}
           onFinish={finish}
+          cuesOn={cuesOn}
+          onToggleCues={() => setCuesOn((v) => !v)}
         />
       )}
 
@@ -534,6 +613,10 @@ function ExerciseBlock({
   onUndo,
   onSwap,
   onDrop,
+  expanded,
+  onExpand,
+  onDoThisNext,
+  onRestScheduled,
   disabled,
 }: {
   exercise: LoggerExercise;
@@ -546,6 +629,12 @@ function ExerciseBlock({
   onSwap?: () => void;
   /** Only offered for an addition with nothing logged against it yet. */
   onDrop?: () => void;
+  expanded: boolean;
+  onExpand: () => void;
+  /** Undefined for the exercise already open, where it would be a no-op. */
+  onDoThisNext?: () => void;
+  /** Called when a rest begins, with its length. Schedules the end-of-rest cue. */
+  onRestScheduled: (sec: number) => void;
   disabled: boolean;
 }) {
   /*
@@ -562,6 +651,10 @@ function ExerciseBlock({
     restUntil === null ? null : Math.max(0, Math.ceil((restUntil - restNow) / 1000));
   const bodyweight = exercise.unit === "BW";
 
+  const loggedHere = Array.from({ length: exercise.sets }, (_, i) => i + 1).filter((n) =>
+    isLogged(exercise.exerciseId, n),
+  ).length;
+
   function update(setNumber: number, field: "weight" | "reps", value: string) {
     setDrafts((d) => ({
       ...d,
@@ -573,8 +666,74 @@ function ExerciseBlock({
     }));
   }
 
+  const complete = loggedHere >= exercise.sets;
+
+  /*
+   * Collapsed: one line. The density complaint and the "I need to reorder" complaint are
+   * the same complaint — four fully expanded cards is a wall, and finding the lift you are
+   * actually doing means scrolling past three you are not. Only the exercise in hand is
+   * open, so the page is a short list with one working area.
+   */
+  if (!expanded) {
+    return (
+      <section
+        className={`overflow-hidden rounded-[16px] border bg-card ${
+          complete ? "border-moss/40" : "border-line"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={onExpand}
+          className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline gap-2">
+              <span className="truncate text-[14.5px] font-semibold text-bone">
+                {exercise.name}
+              </span>
+              {exercise.addedInSession && (
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.1em] text-sage">
+                  added
+                </span>
+              )}
+            </span>
+            <span className="mt-0.5 block font-mono text-[11.5px] tabular-nums text-muted">
+              {exercise.targetWeight === null
+                ? bodyweight
+                  ? "bodyweight"
+                  : "find it"
+                : `${exercise.targetWeight} lb`}
+              {" · "}
+              {exercise.sets} × {exercise.targetReps}
+            </span>
+          </span>
+          <span
+            className={`shrink-0 font-mono text-[12px] tabular-nums ${
+              complete ? "text-moss" : loggedHere > 0 ? "text-bone" : "text-steel"
+            }`}
+          >
+            {complete ? "done" : `${loggedHere}/${exercise.sets}`}
+          </span>
+        </button>
+
+        {onDoThisNext && !complete && (
+          <div className="flex justify-end border-t border-line-2 px-4 py-2">
+            <button
+              type="button"
+              onClick={onDoThisNext}
+              disabled={disabled}
+              className="font-mono text-[11px] uppercase tracking-[0.1em] text-muted active:text-sage disabled:opacity-50"
+            >
+              Do this next ↑
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
-    <section className="overflow-hidden rounded-[16px] border border-line bg-card">
+    <section className="overflow-hidden rounded-[16px] border border-sage/45 bg-card">
       <div className="flex flex-col gap-1.5 px-4 pb-3 pt-3.5">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-[15px] font-semibold leading-snug text-bone">
@@ -682,6 +841,9 @@ function ExerciseBlock({
                   } else {
                     onCommit(exercise, setNumber);
                     setRestUntil(Date.now() + exercise.restSec * 1000);
+                    // Scheduled here, in the same tap, because the cue's timing is known
+                    // the instant the rest starts. Nothing needs to watch the clock.
+                    onRestScheduled(exercise.restSec);
                   }
                 }}
                 disabled={disabled}
@@ -733,6 +895,8 @@ function ClockBar({
   pending,
   onTogglePause,
   onFinish,
+  cuesOn,
+  onToggleCues,
 }: {
   elapsedMs: number;
   budgetMin: number | null;
@@ -741,32 +905,76 @@ function ClockBar({
   pending: boolean;
   onTogglePause: () => void;
   onFinish: () => void;
+  cuesOn: boolean;
+  onToggleCues: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const mins = Math.floor(elapsedMs / 60_000);
   const secs = Math.floor((elapsedMs % 60_000) / 1000);
 
+  /*
+   * The bar is a progress bar now.
+   *
+   * It previously sat at bg-surface-2/95 with the time in text-bone — both a half-step
+   * from the page background, which is why it vanished. Rather than just making it
+   * louder, the fill carries the one number the bar was missing: how much of the budget
+   * is left. Saturation that also means something.
+   */
+  const pct =
+    budgetMin === null ? 0 : Math.min(100, (elapsedMs / (budgetMin * 60_000)) * 100);
+
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-4">
-      <div className="pointer-events-auto flex w-full max-w-md items-center gap-2.5 rounded-[16px] border border-line bg-surface-2/95 px-3 py-2.5 backdrop-blur">
-        <div className="flex flex-1 flex-col">
+      <div
+        className={`pointer-events-auto relative flex w-full max-w-md items-center gap-2.5 overflow-hidden rounded-[16px] border bg-ink px-3 py-2.5 shadow-card ${
+          overBudget ? "border-clay" : paused ? "border-steel" : "border-sage/70"
+        }`}
+      >
+        {/* Behind the controls, and inert: the bar is a readout, not a scrubber. */}
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute inset-y-0 left-0 transition-[width] duration-700 ease-out ${
+            overBudget ? "bg-clay/25" : paused ? "bg-steel/20" : "bg-sage/20"
+          }`}
+          style={{ width: `${pct}%` }}
+        />
+
+        <div className="relative flex flex-1 flex-col">
           <span
             className={`font-mono text-[20px] font-semibold tabular-nums leading-none ${
-              overBudget ? "text-clay" : "text-bone"
+              overBudget ? "text-clay" : paused ? "text-muted" : "text-sage"
             }`}
           >
             {mins}:{String(secs).padStart(2, "0")}
           </span>
           <span className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-steel">
-            {paused ? "paused" : budgetMin ? `of ${budgetMin} min` : "running"}
+            {paused
+              ? "paused"
+              : overBudget && budgetMin
+                ? `${mins - budgetMin} min over`
+                : budgetMin
+                  ? `of ${budgetMin} min`
+                  : "running"}
           </span>
         </div>
 
         <button
           type="button"
+          onClick={onToggleCues}
+          aria-pressed={cuesOn}
+          aria-label={cuesOn ? "Turn rest sound off" : "Turn rest sound on"}
+          className={`relative rounded-full border px-2.5 py-2.5 font-mono text-[13px] leading-none ${
+            cuesOn ? "border-sage/60 text-sage" : "border-line text-steel"
+          }`}
+        >
+          {cuesOn ? "♪" : "✕"}
+        </button>
+
+        <button
+          type="button"
           onClick={onTogglePause}
           disabled={pending}
-          className="rounded-full border border-line px-4 py-2.5 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted disabled:opacity-50"
+          className="relative rounded-full border border-line px-4 py-2.5 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted disabled:opacity-50"
         >
           {paused ? "Resume" : "Pause"}
         </button>
@@ -802,6 +1010,9 @@ function Recap({
   budgetMin,
   sets,
   exercises,
+  tone,
+  sessionId,
+  representative,
 }: {
   dow: string;
   sessionName: string;
@@ -809,9 +1020,15 @@ function Recap({
   budgetMin: number | null;
   sets: LoggedSet[];
   exercises: LoggerExercise[];
+  tone: Tone;
+  sessionId: string | null;
+  representative: boolean;
 }) {
+  const [repFlag, setRepFlag] = useState(representative);
+  const [speaking, setSpeaking] = useState(false);
+  const [pending, startTransition] = useTransition();
   const mins = Math.round(elapsedMs / 60_000);
-  const volume = sets.reduce((a, s) => a + (s.weightLbs ?? 0) * (s.reps ?? 0), 0);
+  const prescribed = exercises.reduce((a, e) => a + e.sets, 0);
   const byExercise = exercises
     .map((ex) => ({
       name: ex.name,
@@ -834,8 +1051,17 @@ function Recap({
 
       <div className="grid grid-cols-3 gap-2.5">
         <Stat value={`${mins}`} unit="min" sub={budgetMin ? `of ${budgetMin}` : ""} />
-        <Stat value={String(sets.length)} unit="sets" sub="logged" />
-        <Stat value={volume.toLocaleString()} unit="lbs" sub="volume" />
+        <Stat value={String(sets.length)} unit="sets" sub={`of ${prescribed}`} />
+        {/*
+          Volume was here and is deliberately gone: "that metric doesn't mean anything to a
+          normal person". Exercises touched is actionable — it says whether the session was
+          the one that was planned.
+        */}
+        <Stat
+          value={String(byExercise.length)}
+          unit={byExercise.length === 1 ? "lift" : "lifts"}
+          sub={`of ${exercises.length}`}
+        />
       </div>
 
       <div className="flex flex-col gap-[7px]">
@@ -852,9 +1078,82 @@ function Recap({
         ))}
       </div>
 
+      {/*
+        The spoken summary. SpeechSynthesis is free, offline and needs no key — the voice
+        is robotic, which is the honest trade for no infrastructure. Scoped to the recap on
+        purpose: a summary read once is useful, narration during a session is noise.
+      */}
+      <button
+        type="button"
+        onClick={() => {
+          if (speaking) {
+            stopSpeaking();
+            setSpeaking(false);
+            return;
+          }
+          const hitTarget = byExercise
+            .filter((x) => {
+              const ex = exercises.find((e) => e.name === x.name);
+              if (!ex || x.done.length < ex.sets) return false;
+              const target = Number(prefillReps(ex.targetReps));
+              if (!Number.isFinite(target) || target <= 0) return false;
+              return x.done.every((s) => (s.reps ?? 0) >= target);
+            })
+            .map((x) => x.name);
+          const skipped = exercises
+            .filter((e) => !byExercise.some((x) => x.name === e.name))
+            .map((e) => e.name);
+          setSpeaking(true);
+          speak(spokenRecap(tone, { sets: sets.length, minutes: mins, budgetMin, hitTarget, skipped }));
+        }}
+        className="rounded-[12px] border border-line bg-card px-4 py-3 font-mono text-[12px] uppercase tracking-[0.1em] text-muted active:border-sage active:text-sage"
+      >
+        {speaking ? "Stop" : "Read it out"}
+      </button>
+
+      {/*
+        The flag that stops a light session becoming the working weight. Offered here
+        because this is the one moment the user knows whether the session reflected what
+        they can actually do — asked later, it is a memory test.
+      */}
+      {sessionId && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            const next = !repFlag;
+            setRepFlag(next);
+            startTransition(async () => {
+              await setSessionRepresentative({ sessionId, representative: next });
+            });
+          }}
+          className={`rounded-[12px] border px-4 py-3 text-left text-[13px] leading-snug disabled:opacity-60 ${
+            repFlag ? "border-line bg-card text-muted" : "border-clay/60 bg-clay/10 text-bone"
+          }`}
+        >
+          <span className="font-mono text-[11px] uppercase tracking-[0.1em]">
+            {repFlag ? "Counts towards progression" : "Not counted towards progression"}
+          </span>
+          <span className="mt-1 block">
+            {repFlag
+              ? "Tap if this was a deliberately easy session — ill, crowded gym, short on time. Next week will then progress from your last normal session instead."
+              : "Next week will progress from your last normal session, not this one."}
+          </span>
+        </button>
+      )}
+
       <p className="text-[12.5px] leading-relaxed text-muted">
-        Logged. Next week&apos;s plan will progress from these numbers.
+        {repFlag
+          ? "Logged. Next week's plan will progress from these numbers."
+          : "Logged, and kept out of the progression maths."}
       </p>
+
+      <Link
+        href="/"
+        className="rounded-[12px] border border-sage bg-sage px-4 py-3.5 text-center font-sans text-[13px] font-bold uppercase tracking-[0.08em] text-ink"
+      >
+        Done
+      </Link>
     </main>
   );
 }

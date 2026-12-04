@@ -12,6 +12,7 @@ const emptyContext = {
     anchors: [],
     favourites: [],
     durableConstraints: null,
+    tone: "professional" as const,
   },
   goals: {
     ordered: [],

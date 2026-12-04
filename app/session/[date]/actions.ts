@@ -268,3 +268,46 @@ function restFor(movementType: string): number {
   if (movementType === "core") return 45;
   return 60;
 }
+
+/**
+ * Moves an exercise to the front of the session's display order.
+ *
+ * The prescription's own sort_order is never touched: it is the coach's intent and the
+ * baseline the learning loop compares against. This writes an override instead.
+ */
+export async function setSessionExerciseOrder(args: {
+  sessionId: string;
+  exerciseId: string;
+  sortOrder: number;
+}): Promise<Result> {
+  return callVoid("set_session_exercise_order", {
+    p_session_id: args.sessionId,
+    p_exercise_id: args.exerciseId,
+    p_sort_order: args.sortOrder,
+  });
+}
+
+/**
+ * Marks whether a session reflects the user's current capacity.
+ *
+ * A plain update rather than an RPC: there is no timestamp to protect here, which is the
+ * reason the lifecycle functions exist. Row-level security scopes the write, and the
+ * user_id filter is belt and braces on top of it.
+ */
+export async function setSessionRepresentative(args: {
+  sessionId: string;
+  representative: boolean;
+}): Promise<Result> {
+  const user = await getUser();
+  if (!user) return { ok: false, error: "You are not signed in." };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("sessions")
+    .update({ representative: args.representative })
+    .eq("id", args.sessionId)
+    .eq("user_id", user.id);
+
+  if (error) return { ok: false, error: friendly(error.message) };
+  return { ok: true };
+}

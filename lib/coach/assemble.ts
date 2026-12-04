@@ -13,6 +13,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { progressionStates } from "../progression";
+import { isTone } from "./tone";
 import type { Exercise, ExerciseSession, ExerciseTarget, Unit } from "../types";
 import {
   type BodyMetricRow,
@@ -73,7 +74,7 @@ export async function assembleCoachContext(
       db
         .from("profiles")
         .select(
-          "display_name, goals, lifecycle_stage, training_level, height_in, weight_lbs, sex, birth_year, equipment, gym_name, gym_type, style_preference, split_preference, durable_constraints, checkin_dow, timezone",
+          "display_name, goals, lifecycle_stage, training_level, height_in, weight_lbs, sex, birth_year, equipment, gym_name, gym_type, style_preference, split_preference, durable_constraints, checkin_dow, timezone, tone",
         )
         .eq("id", userId)
         .maybeSingle(),
@@ -380,6 +381,7 @@ export async function assembleCoachContext(
       anchors,
       favourites,
       durableConstraints: profile.durable_constraints ?? null,
+      tone: isTone(profile.tone) ? profile.tone : "professional",
     },
     goals: {
       ordered: (profile.goals ?? []) as string[],

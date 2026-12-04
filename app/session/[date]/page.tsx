@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { createClient, getUser } from "@/lib/supabase/server";
+import { isTone } from "@/lib/coach/tone";
 import { SessionLogger, type LoggerExercise } from "./session-logger";
 
 /**
@@ -52,10 +53,17 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
     );
   }
 
+  // Tone, for the coaching copy and the spoken recap.
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("tone")
+    .eq("id", user.id)
+    .maybeSingle();
+
   // An in-flight or completed session for this prescription, if one exists.
   const { data: live } = await supabase
     .from("sessions")
-    .select("id, status, started_at, paused_ms, paused_at, active_ms")
+    .select("id, status, started_at, paused_ms, paused_at, active_ms, representative")
     .eq("user_id", user.id)
     .eq("planned_session_id", planned.id)
     .order("created_at", { ascending: false })
@@ -66,6 +74,14 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
     ? await supabase
         .from("set_logs")
         .select("exercise_id, set_number, weight_lbs, reps")
+        .eq("session_id", live.id)
+    : { data: [] };
+
+  // Per-session display order overrides, from "do this next".
+  const { data: orderRows } = live
+    ? await supabase
+        .from("session_exercise_order")
+        .select("exercise_id, sort_order")
         .eq("session_id", live.id)
     : { data: [] };
 
@@ -128,9 +144,14 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
       addedInSession: true,
     }));
 
-  const exercises: LoggerExercise[] = [...fromPlan, ...fromChanges].sort(
-    (a, b) => a.sortOrder - b.sortOrder,
+  // An override wins over the prescribed position for display only; planned_exercises is
+  // never rewritten, so the prescription stays comparable against what was done.
+  const override = new Map(
+    ((orderRows ?? []) as any[]).map((o) => [o.exercise_id as string, o.sort_order as number]),
   );
+  const exercises: LoggerExercise[] = [...fromPlan, ...fromChanges]
+    .map((e) => ({ ...e, sortOrder: override.get(e.exerciseId) ?? e.sortOrder }))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   return (
@@ -144,6 +165,7 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
       headline={planned.headline ?? null}
       plannedSessionId={planned.id}
       exercises={exercises}
+      tone={isTone(profile?.tone) ? profile.tone : "professional"}
       initialSession={
         live
           ? {
@@ -153,6 +175,7 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
               pausedMs: Number(live.paused_ms ?? 0),
               pausedAt: live.paused_at,
               activeMs: live.active_ms === null ? null : Number(live.active_ms),
+              representative: live.representative ?? true,
             }
           : null
       }

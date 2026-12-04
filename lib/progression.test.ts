@@ -294,3 +294,40 @@ describe("an unrepresentative session is not the reference", () => {
     expect(p.nextWeight).toBe(125 + shoulderPress.incrementLbs);
   });
 });
+
+describe("an unrepresentative session still counts where it was not light", () => {
+  /*
+   * The second half of the 3 December case. That session was marked unrepresentative
+   * because it was the first one back after illness, and the bench in it was 115 lb
+   * against 125 earned eleven days before. But the curls in the same session were 20 lb
+   * for 10/10/10 against a previous 10/8/8 at the same 20 lb — not light at all, and a
+   * genuine progression. Discarding the whole session threw that away.
+   *
+   * The rule is therefore "an unrepresentative session must not lower the reference",
+   * not "ignore it".
+   */
+  const prior = session([10, 8, 8], 20, "10", new Date("2026-11-22"));
+  const sameWeightBetter = session(
+    [10, 10, 10], 20, "10", new Date("2026-12-03"), shoulderPress.id, false,
+  );
+
+  it("counts a lift that matched its weight and beat its reps", () => {
+    const p = progressionState([prior, sameWeightBetter], shoulderPress, noTarget);
+    expect(p.action).toBe("add_weight");
+    expect(p.nextWeight).toBe(20 + shoulderPress.incrementLbs);
+  });
+
+  it("counts a lift that went heavier in an otherwise easy session", () => {
+    const heavier = session([10, 10, 10], 25, "10", new Date("2026-12-03"), shoulderPress.id, false);
+    const p = progressionState([prior, heavier], shoulderPress, noTarget);
+    expect(p.nextWeight).toBe(25 + shoulderPress.incrementLbs);
+  });
+
+  it("still refuses to let a genuinely lighter session lower the reference", () => {
+    const lighter = session([10, 10, 8], 15, "10", new Date("2026-12-03"), shoulderPress.id, false);
+    const p = progressionState([prior, lighter], shoulderPress, noTarget);
+    // Falls back to 22 Nov: 10/8/8 did not clear, so it holds at 20 rather than 15.
+    expect(p.action).toBe("add_reps");
+    expect(p.nextWeight).toBe(20);
+  });
+});

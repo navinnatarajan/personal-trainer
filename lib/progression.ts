@@ -87,16 +87,21 @@ export function hitTopOfRange(
 
 /** Most recent session for an exercise, or undefined when there's no history. */
 /**
- * The session progression reads from: the most recent one that reflects real capacity.
+ * The session progression reads from.
  *
- * A session the user marked as unrepresentative is skipped. Without this, one deliberately
- * light session replaces the working weight — on 3 Dec a 115 lb bench done while coming
- * back from illness displaced the 130 lb earned eleven days earlier, and progression
- * reported "stay at 115 until every set reaches 10".
+ * Normally the most recent one. The subtlety is what an unrepresentative session means,
+ * and the answer is **"it must not lower the reference"** rather than "ignore it".
  *
- * It falls back to the unrepresentative session when that is all there is. Prescribing
- * from a light session is wrong; prescribing from nothing is worse, and the alternative
- * would be treating a lift with history as though it had none.
+ * Both halves came from one real session. On 3 December a session marked unrepresentative
+ * — first one back after illness — contained a 115 lb bench against 125 lb earned eleven
+ * days earlier, AND a set of curls at 20 lb for 10/10/10 against a previous 10/8/8 at the
+ * same weight. Taking the session as the reference deloaded the bench by 15 lb. Discarding
+ * the session entirely threw away a curl progression that was genuinely earned, because
+ * the curls were not light at all — only the session as a whole was.
+ *
+ * So an unrepresentative session is used when the weight it used is at least the weight of
+ * the last representative session for that lift. At that point it is not a deload for this
+ * exercise, whatever it was for the session, and ignoring it would discard real work.
  */
 export function mostRecentSession(
   history: ReadonlyArray<ExerciseSession>,
@@ -111,7 +116,17 @@ export function mostRecentSession(
         !latest || s.date.getTime() > latest.date.getTime() ? s : latest,
       undefined,
     );
-  return latestOf(forExercise.filter((s) => s.representative)) ?? latestOf(forExercise);
+  const topWeight = (s: ExerciseSession) => Math.max(...s.sets.map((x) => x.weightLbs));
+
+  const latest = latestOf(forExercise);
+  if (!latest || latest.representative) return latest;
+
+  // Nothing representative to protect, so the light session is all the history there is.
+  // Prescribing from it is wrong; treating a lift with history as having none is worse.
+  const lastRepresentative = latestOf(forExercise.filter((s) => s.representative));
+  if (!lastRepresentative) return latest;
+
+  return topWeight(latest) >= topWeight(lastRepresentative) ? latest : lastRepresentative;
 }
 
 /**

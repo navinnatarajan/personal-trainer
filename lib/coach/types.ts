@@ -16,6 +16,7 @@
  */
 
 import type { ProgressionState } from "../types";
+import type { Tone } from "./tone";
 
 // ---------------------------------------------------------------------------
 // Layers that are asked
@@ -57,6 +58,8 @@ export interface PreferenceFacts {
   favourites: string[];
   /** Equipment gaps, standing injuries, anything true until changed. */
   durableConstraints: string | null;
+  /** The voice the coaching notes are written in. */
+  tone: Tone;
 }
 
 /**

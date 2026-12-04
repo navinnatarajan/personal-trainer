@@ -7,6 +7,7 @@
  * everything after it.
  */
 
+import { toneInstruction } from "./tone";
 import type { CoachContext } from "./types";
 import { findNeglectedSessions, findProblemWeekdays } from "./derive";
 
@@ -454,6 +455,13 @@ export function renderContext(
           .join(", "),
     );
   }
+
+  // Voice last, so it is the most recent instruction before the model writes. This sits
+  // in the volatile block on purpose: the system prompt and exercise library are cache
+  // breakpoints, and a per-user tone placed in front of them would give every tone its
+  // own cache entry and invalidate everything after it.
+  L.push("");
+  L.push(toneInstruction(ctx.preferences.tone));
 
   return L.join("\n");
 }

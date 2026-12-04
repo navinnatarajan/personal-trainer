@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getUser, createClient } from "@/lib/supabase/server";
+import { isTone } from "@/lib/coach/tone";
 import { TabBar } from "@/components/tab-bar";
 import { ProfileScreen } from "./profile-screen";
 
@@ -14,7 +15,7 @@ export default async function ProfilePage() {
       supabase
         .from("profiles")
         .select(
-          "display_name, goals, split_preference, checkin_dow, durable_constraints, training_level, gym_type, onboarded_at",
+          "display_name, goals, split_preference, checkin_dow, durable_constraints, training_level, gym_type, onboarded_at, tone",
         )
         .eq("id", user.id)
         .maybeSingle(),
@@ -49,6 +50,7 @@ export default async function ProfilePage() {
           durableConstraints: profile.durable_constraints,
           goals: (profile.goals ?? []) as string[],
           splitPreference: profile.split_preference,
+          tone: isTone(profile.tone) ? profile.tone : "professional",
           activities: (activities ?? []).map((a) => ({
             name: a.name,
             dows: (a.dows ?? []) as number[],
