@@ -1,0 +1,347 @@
+<title>Where You Actually Are</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+  /*
+   * Single-theme dark, matching docs/design/screens.html: the palette is built on Ink
+   * and a light counterpart would be a different design, not a variant. Every colour is
+   * painted explicitly so the page holds on any host ground.
+   */
+  :root {
+    --ink:#0C1014; --surface:#141A20; --surface-2:#19212a;
+    --line:#2B353D; --line-soft:#202a33;
+    --muted:#9BA39C; --bone:#DEDECB; --steel:#7C857E;
+    --sage:#CFD5B4; --mist:#7F9BA0; --clay:#D08A6B; --moss:#7FA06A; --alert:#E37E6B;
+    --sans:"Hanken Grotesk",ui-sans-serif,system-ui,sans-serif;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--bone);font-family:var(--sans);line-height:1.5;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:430px;margin:0 auto;padding:28px 20px 80px}
+  .note{max-width:430px;margin:0 auto;padding:18px 20px;border-bottom:1px solid var(--line);
+        color:var(--steel);font-family:var(--mono);font-size:11px;line-height:1.7;text-transform:uppercase;letter-spacing:.1em}
+  h1{font-size:30px;line-height:1.05;letter-spacing:-.03em;text-transform:uppercase;margin:6px 0 2px;font-weight:600}
+  .eyebrow{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--steel)}
+  section{margin-top:28px}
+  h2{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--steel);margin:0 0 10px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px}
+  .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .sub{color:var(--muted);font-size:12.5px}
+  .tiny{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
+
+  /* silhouette + group list side by side; the figure is the summary, the list the detail */
+  .balance{display:grid;grid-template-columns:118px 1fr;gap:14px;align-items:start}
+  .figure{background:var(--surface-2);border:1px solid var(--line);border-radius:16px;padding:8px}
+  .glist{display:flex;flex-direction:column;gap:6px}
+  .g{display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;
+     background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:8px 10px}
+  .dot{width:8px;height:8px;border-radius:50%}
+  .gname{font-size:13px;font-weight:600;line-height:1.25}
+  .gmeta{font-family:var(--mono);font-size:10.5px;color:var(--steel)}
+  .gw{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;text-align:right}
+
+  .bars{display:flex;align-items:flex-end;gap:5px;height:72px;margin-top:4px}
+  .bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;height:100%}
+  .fill{background:var(--mist);border-radius:3px 3px 0 0;min-height:2px}
+  .fill.att{background:repeating-linear-gradient(45deg,var(--steel),var(--steel) 2px,transparent 2px,transparent 4px);border:1px solid var(--steel)}
+  .barlab{font-family:var(--mono);font-size:9px;color:var(--steel);text-align:center}
+
+  table{width:100%;border-collapse:collapse}
+  td,th{text-align:left;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:13px}
+  th{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel);font-weight:600}
+  td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  .taps{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+  .tap{background:var(--surface-2);border:1px solid var(--line);border-radius:11px;padding:9px 10px}
+  .tap b{display:block;font-size:13px;font-weight:600}
+  .tap span{font-family:var(--mono);font-size:10.5px;color:var(--steel)}
+  .taps.three{grid-template-columns:repeat(3,1fr)}
+
+  .empty{border:1px dashed var(--line);border-radius:14px;padding:14px;color:var(--muted);font-size:12.5px}
+  .flag{border-left:2px solid var(--alert);padding-left:10px;margin-top:9px;font-size:12.5px;color:var(--bone)}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+  .legend span{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
+  @media (max-width:380px){ .balance{grid-template-columns:1fr} }
+</style>
+
+<div class="note">
+  Mockup for review · generated 2026-12-04 from the live database · every number here is real
+</div>
+
+<div class="wrap">
+  <span class="eyebrow">Review</span>
+  <h1>Where you actually are</h1>
+  <p class="sub" style="margin-top:8px">
+    Four weeks of lifting, eight of turning up. Nothing here is a projection.
+  </p>
+
+  <!-- ============ 1. strength by muscle group ============ -->
+  <section>
+    <h2>Am I getting stronger — everywhere?</h2>
+    <div class="balance">
+      <div class="figure">
+        <svg viewBox="0 0 100 160" width="100%" role="img" aria-label="Body map by muscle group">
+          <path d="M 50 40 q -16 1 -21 10 q 7 5 21 5 q 14 0 21 -5 q -5 -9 -21 -10 z" fill="var(--clay)" opacity=".8" stroke="var(--ink)" stroke-width=".7"/>
+          <path d="M 29 56 q 7 6 21 6 q 14 0 21 -6 l 0 15 q -8 6 -21 6 q -13 0 -21 -6 z" fill="var(--moss)" opacity=".8" stroke="var(--ink)" stroke-width=".7"/>
+          <path d="M 14 54 q 6 -8 13 -11 l 0 30 q -8 -4 -13 -19 z M 86 54 q -6 -8 -13 -11 l 0 30 q 8 -4 13 -19 z" fill="var(--clay)" opacity=".8" stroke="var(--ink)" stroke-width=".7"/>
+          <path d="M 24 60 q -5 10 -4 22 q 4 2 7 0 q 0 -13 3 -22 z M 76 60 q 5 10 4 22 q -4 2 -7 0 q 0 -13 -3 -22 z" fill="var(--moss)" opacity=".8" stroke="var(--ink)" stroke-width=".7"/>
+          <path d="M 19 62 q -5 11 -3 23 q -4 1 -6 -1 q -1 -13 4 -23 z M 81 62 q 5 11 3 23 q 4 1 6 -1 q 1 -13 -4 -23 z" fill="var(--clay)" opacity=".8" stroke="var(--ink)" stroke-width=".7"/>
+          <path d="M 31 79 q 8 5 19 5 q 11 0 19 -5 l -2 24 q -7 4 -17 4 q -10 0 -17 -4 z" fill="var(--alert)" opacity=".95" stroke="var(--ink)" stroke-width=".7"/>
+          <path d="M 33 106 q 7 4 17 4 q 10 0 17 -4 l -4 46 q -5 3 -9 0 l -2 -34 l -4 0 l -2 34 q -4 3 -9 0 z" fill="var(--alert)" opacity=".8" stroke="var(--ink)" stroke-width=".7"/>
+          <circle cx="50" cy="28" r="10" fill="var(--line)" stroke="var(--ink)" stroke-width=".7"/>
+        </svg>
+        <div class="legend">
+          <span><i style="background:var(--moss)"></i>≤3d</span>
+          <span><i style="background:var(--sage)"></i>≤7d</span>
+          <span><i style="background:var(--clay)"></i>≤14d</span>
+          <span><i style="background:var(--alert)"></i>stale</span>
+        </div>
+      </div>
+
+      <div class="glist">
+        <div class="g">
+          <span class="dot" style="background:var(--clay)"></span>
+          <span>
+            <span class="gname">Back</span>
+            <span class="gmeta">12d ago · 14 sets / 4wk</span>
+          </span>
+          <span class="gw">140<br><span class="gmeta">Wide Grip Lat Pulldown</span></span>
+        </div>
+        <div class="g">
+          <span class="dot" style="background:var(--moss)"></span>
+          <span>
+            <span class="gname">Biceps</span>
+            <span class="gmeta">1d ago · 15 sets / 4wk</span>
+          </span>
+          <span class="gw">22.5<br><span class="gmeta">Incline DB Curl</span></span>
+        </div>
+        <div class="g">
+          <span class="dot" style="background:var(--moss)"></span>
+          <span>
+            <span class="gname">Chest</span>
+            <span class="gmeta">1d ago · 21 sets / 4wk</span>
+          </span>
+          <span class="gw">130<br><span class="gmeta">Incline Bench</span></span>
+        </div>
+        <div class="g">
+          <span class="dot" style="background:var(--alert)"></span>
+          <span>
+            <span class="gname">Core</span>
+            <span class="gmeta">never trained · 0 sets / 4wk</span>
+          </span>
+          <span class="gw"><span class="gmeta">no<br>starred lift</span></span>
+        </div>
+        <div class="g">
+          <span class="dot" style="background:var(--alert)"></span>
+          <span>
+            <span class="gname">Legs</span>
+            <span class="gmeta">15d ago · 9 sets / 4wk</span>
+          </span>
+          <span class="gw">275<br><span class="gmeta">Leg Press</span></span>
+        </div>
+        <div class="g">
+          <span class="dot" style="background:var(--clay)"></span>
+          <span>
+            <span class="gname">Shoulders</span>
+            <span class="gmeta">12d ago · 12 sets / 4wk</span>
+          </span>
+          <span class="gw">22.5<br><span class="gmeta">Lateral Raise</span></span>
+        </div>
+        <div class="g">
+          <span class="dot" style="background:var(--clay)"></span>
+          <span>
+            <span class="gname">Triceps</span>
+            <span class="gmeta">14d ago · 10 sets / 4wk</span>
+          </span>
+          <span class="gw">72.5<br><span class="gmeta">Tricep Extension</span></span>
+        </div>
+      </div>
+    </div>
+
+    <p class="flag">Core has never been logged, despite being prescribed 2 times. Programming it again as-is will not change that — make it shorter, or put it before the work that is getting done.</p>
+  </section>
+
+  <!-- ============ 2. starred lifts ============ -->
+  <section>
+    <h2>The starred lifts</h2>
+    <div class="card">
+      <table>
+        <tr><th>Lift</th><th class="n">Next</th><th class="n">Last moved</th></tr>
+        <tr>
+          <td>Wide Grip Lat Pulldown<br><span class="gmeta">Back</span></td>
+          <td class="n">140 lb</td>
+          <td class="n">11-18</td>
+        </tr>
+        <tr>
+          <td>Incline DB Curl<br><span class="gmeta">Biceps</span></td>
+          <td class="n">22.5 lb</td>
+          <td class="n">11-22</td>
+        </tr>
+        <tr>
+          <td>Incline Bench (BB)<br><span class="gmeta">Chest</span></td>
+          <td class="n">130 lb</td>
+          <td class="n">12-03</td>
+        </tr>
+        <tr>
+          <td>Leg Press<br><span class="gmeta">Legs</span></td>
+          <td class="n">275 lb</td>
+          <td class="n">11-19</td>
+        </tr>
+        <tr>
+          <td>Lateral Raise<br><span class="gmeta">Shoulders</span></td>
+          <td class="n">22.5 lb</td>
+          <td class="n">08-25</td>
+        </tr>
+        <tr>
+          <td>Tricep Extension (Machine)<br><span class="gmeta">Triceps</span></td>
+          <td class="n">72.5 lb</td>
+          <td class="n">11-20</td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 3. turning up ============ -->
+  <section>
+    <h2>Am I turning up?</h2>
+    <div class="card">
+      <div class="bars">
+        <span class="bar" title="2026-10-12">
+          
+          
+          <span class="barlab">12/10</span>
+        </span>
+        <span class="bar" title="2026-10-19">
+          <span class="fill att" style="height:40%"></span>
+          
+          <span class="barlab">19/10</span>
+        </span>
+        <span class="bar" title="2026-10-26">
+          
+          
+          <span class="barlab">26/10</span>
+        </span>
+        <span class="bar" title="2026-11-02">
+          <span class="fill att" style="height:20%"></span>
+          
+          <span class="barlab">02/11</span>
+        </span>
+        <span class="bar" title="2026-11-09">
+          
+          <span class="fill" style="height:100%"></span>
+          <span class="barlab">09/11</span>
+        </span>
+        <span class="bar" title="2026-11-16">
+          
+          <span class="fill" style="height:100%"></span>
+          <span class="barlab">16/11</span>
+        </span>
+        <span class="bar" title="2026-11-23">
+          <span class="fill att" style="height:20%"></span>
+          
+          <span class="barlab">23/11</span>
+        </span>
+        <span class="bar" title="2026-11-30">
+          <span class="fill att" style="height:20%"></span>
+          <span class="fill" style="height:20%"></span>
+          <span class="barlab">30/11</span>
+        </span>
+      </div>
+      <p class="sub" style="margin-top:10px">
+        Solid is a session with logged sets. Hatched is attendance only — it happened, the
+        numbers did not survive. 1 days
+        since the last session.
+      </p>
+    </div>
+  </section>
+
+  <!-- ============ 4. are the plans honest ============ -->
+  <section>
+    <h2>Are the plans honest?</h2>
+    <div class="card">
+      <div class="row">
+        <span class="mono" style="font-size:26px">32<span class="tiny"> min median</span></span>
+        <span class="tiny">against a 30 min budget</span>
+      </div>
+      <table style="margin-top:10px">
+        <tr><td>11-11</td>
+          <td class="n">6 sets</td>
+          <td class="n" style="color:var(--bone)">27 min</td></tr>
+        <tr><td>11-13</td>
+          <td class="n">6 sets</td>
+          <td class="n" style="color:var(--bone)">32 min</td></tr>
+        <tr><td>11-14</td>
+          <td class="n">3 sets</td>
+          <td class="n" style="color:var(--clay)">55 min</td></tr>
+        <tr><td>11-16</td>
+          <td class="n">7 sets</td>
+          <td class="n" style="color:var(--bone)">32 min</td></tr>
+        <tr><td>11-18</td>
+          <td class="n">7 sets</td>
+          <td class="n" style="color:var(--bone)">31 min</td></tr>
+        <tr><td>11-19</td>
+          <td class="n">3 sets</td>
+          <td class="n" style="color:var(--clay)">36 min</td></tr>
+        <tr><td>11-22</td>
+          <td class="n">19 sets</td>
+          <td class="n" style="color:var(--clay)">55 min</td></tr>
+        <tr><td>12-03</td>
+          <td class="n">6 sets</td>
+          <td class="n" style="color:var(--bone)">29 min</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 5. weight ============ -->
+  <section>
+    <h2>Weight</h2>
+    <div class="card">
+      <div class="row">
+        <span class="mono" style="font-size:26px">190.0<span class="tiny"> lb</span></span>
+        <span class="tiny">0.5 lb since 08-24</span>
+      </div>
+      <p class="sub" style="margin-top:8px">
+        5 readings. Flat for three and a half months against a fat-loss
+        goal, which is the whole answer: intake is at maintenance.
+      </p>
+      <table style="margin-top:8px">
+        <tr><td>2026-11-28</td><td class="n">190.0 lb</td></tr>
+        <tr><td>2026-11-24</td><td class="n">190.0 lb</td></tr>
+        <tr><td>2026-10-31</td><td class="n">190.0 lb</td></tr>
+        <tr><td>2026-09-01</td><td class="n">190.0 lb</td></tr>
+        <tr><td>2026-08-24</td><td class="n">189.5 lb</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 6. nutrition — deliberately shown empty ============ -->
+  <section>
+    <h2>Protein &amp; calories</h2>
+    <div class="card">
+      <p class="tiny">Protein · target 190 g</p>
+      <div class="taps">
+        <span class="tap"><b>Hit it</b><span>190 g or more</span></span>
+        <span class="tap"><b>Solid</b><span>150-189 g</span></span>
+        <span class="tap"><b>Low</b><span>115-149 g</span></span>
+        <span class="tap"><b>Missed</b><span>under 115 g</span></span>
+      </div>
+
+      <p class="tiny" style="margin-top:14px">Calories · gym day target 2600 (maintenance 2750)</p>
+      <div class="taps three">
+        <span class="tap"><b>Under</b><span>below 2400</span></span>
+        <span class="tap"><b>About right</b><span>2400-2800</span></span>
+        <span class="tap"><b>Over</b><span>above 2800</span></span>
+      </div>
+
+      <div class="empty" style="margin-top:14px">
+        <strong style="color:var(--bone)">Nothing logged yet.</strong><br>
+        This is the empty state on purpose — the panel has to be useful before a single tap,
+        because a dashboard that degrades into blank tiles is how nutrition tracking fails a
+        second time. Once there are taps it reads “5 of 7 days at Solid or better”, never an
+        average of invented midpoints.
+      </div>
+    </div>
+  </section>
+</div>
