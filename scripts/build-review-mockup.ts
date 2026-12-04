@@ -331,6 +331,147 @@ const linePoints = weekRows
 const avgY = (PLOT_H - (lifetimeRate / maxWeek) * PLOT_H).toFixed(1);
 const DOW_LABEL = ["M", "T", "W", "T", "F", "S", "S"];
 
+/* ---------------------------------------------------------------- line charts */
+/**
+ * A small line chart as inline SVG. Shared by weight and nutrition so the two read as
+ * the same kind of object, which is what review asked for.
+ *
+ * `minSpan` is the point of this helper. Auto-scaling to the data range would turn his
+ * half-pound weight change over fifteen weeks into a mountain; forcing a minimum span
+ * means flat data looks flat, which is the honest reading and the actual finding.
+ */
+function lineChart(opts: {
+  points: Array<{ label: string; value: number }>;
+  colour: string;
+  minSpan: number;
+  target?: { value: number; label: string };
+  width?: number;
+  height?: number;
+}): string {
+  const { points, colour, minSpan, target } = opts;
+  const W = opts.width ?? 380;
+  const H = opts.height ?? 64;
+  const values = [...points.map((p) => p.value), ...(target ? [target.value] : [])];
+  if (!values.length) return "";
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  const span = hi - lo;
+  if (span < minSpan) {
+    const pad = (minSpan - span) / 2;
+    lo -= pad;
+    hi += pad;
+  }
+  const y = (v: number) => (H - ((v - lo) / (hi - lo)) * H).toFixed(1);
+  const x = (i: number) =>
+    points.length > 1 ? ((i / (points.length - 1)) * W).toFixed(1) : (W / 2).toFixed(1);
+
+  const line = points.map((p, i) => `${x(i)},${y(p.value)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" class="plot" role="img" aria-label="trend">
+      ${
+        target
+          ? `<line x1="0" y1="${y(target.value)}" x2="${W}" y2="${y(target.value)}"
+             stroke="var(--steel)" stroke-width="1" stroke-dasharray="3 3"/>`
+          : ""
+      }
+      <polyline points="${line}" fill="none" stroke="${colour}" stroke-width="2" stroke-linejoin="round"/>
+      ${points
+        .map(
+          (p, i) =>
+            `<circle cx="${x(i)}" cy="${y(p.value)}" r="${
+              i === points.length - 1 ? 4 : 2.5
+            }" fill="${colour}"/>`,
+        )
+        .join("")}
+    </svg>`;
+}
+
+/* ------------------------------------------------------------- coach's notes */
+/*
+ * One verdict per question rather than a summary per section, which is what was asked
+ * for and is also the only version worth reading: three summaries of three sections is
+ * the same wall of tiles a dashboard is supposed to replace.
+ *
+ * Generated from the derivations, never written by hand. A note that could drift from
+ * the numbers beneath it is worse than no note.
+ */
+const earnedAll = groups.flatMap((g) => g.earned);
+const longestStall = groups
+  .flatMap((g) => (g.starred?.lastMoved ? [{ g, moved: g.starred.lastMoved, st: g.starred }] : []))
+  .sort((a, b) => a.moved.localeCompare(b.moved))[0];
+const untrained = groups.filter((g) => g.neverTrained).map((g) => g.group);
+const zeroWeeks = weekRows.filter((w) => w.logged + w.attendance === 0).length;
+const overBudget = durations.filter((d) => d.min > 35).length;
+const weightDelta =
+  weightRows.length > 1
+    ? Number(weightRows[weightRows.length - 1].weight_lbs) - Number(weightRows[0].weight_lbs)
+    : null;
+
+const coachNotes = [
+  {
+    q: "Am I getting stronger?",
+    verdict:
+      earnedAll.length > 0
+        ? `Yes, on ${earnedAll.length} ${earnedAll.length === 1 ? "lift" : "lifts"}.`
+        : "Not this month.",
+    detail: [
+      // Named three at most: a seven-item run-on sentence is the wall of text this
+      // block exists to replace, and the count already carries the scale.
+      earnedAll.length
+        ? `${earnedAll.slice(0, 3).join(", ")}${
+            earnedAll.length > 3 ? ` and ${earnedAll.length - 3} more` : ""
+          } earned an increase.`
+        : null,
+      longestStall
+        ? `${longestStall.st.name} has not moved since ${longestStall.moved}.`
+        : null,
+      untrained.length ? `${untrained.join(" and ")} never logged at all.` : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  },
+  {
+    q: "Am I consistent?",
+    verdict:
+      thisWeekTotal >= lifetimeRate
+        ? `Holding — ${thisWeekTotal} this week against a ${lifetimeRate.toFixed(1)} average.`
+        : `Below your own average: ${thisWeekTotal} this week against ${lifetimeRate.toFixed(1)}.`,
+    detail: [
+      `${totalSessions} sessions across ${weeksElapsed} weeks.`,
+      zeroWeeks ? `${zeroWeeks} weeks with nothing — the fracture and the illness.` : null,
+      ctx.observed.medianSessionMin
+        ? `Sessions run ${ctx.observed.medianSessionMin} min typically${
+            overBudget ? `, ${overBudget} of the last ${durations.length} over 35` : ""
+          }.`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  },
+  {
+    q: "Am I seeing results?",
+    verdict:
+      weightDelta === null
+        ? "Not enough readings yet."
+        : Math.abs(weightDelta) < 1
+          ? "No — weight has not moved."
+          : `${weightDelta > 0 ? "Up" : "Down"} ${Math.abs(weightDelta).toFixed(1)} lb.`,
+    detail: [
+      weightRows.length
+        ? `${Number(weightRows[weightRows.length - 1].weight_lbs).toFixed(1)} lb now, ${Number(
+            weightRows[0].weight_lbs,
+          ).toFixed(1)} on ${weightRows[0].date}.`
+        : null,
+      weightDelta !== null && Math.abs(weightDelta) < 1
+        ? "Flat against a fat-loss goal means intake is at maintenance — that is the answer, and it needed no food diary."
+        : null,
+      "Protein and calories: nothing logged yet.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  },
+];
+
+
 const html = `<title>Where You Actually Are</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 
@@ -421,6 +562,22 @@ const html = `<title>Where You Actually Are</title>
   .tap span{font-family:var(--mono);font-size:10.5px;color:var(--steel)}
   .taps.three{grid-template-columns:repeat(3,1fr)}
 
+  /* ---- coach's notes: one verdict per question, above the detail ---- */
+  .notes{margin-top:18px;display:flex;flex-direction:column;gap:7px}
+  .notes .n{background:var(--surface);border:1px solid var(--line);border-left:2px solid var(--sage);
+            border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+  .nq{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
+  .nv{font-size:14.5px;font-weight:600;line-height:1.3}
+  .nd{font-size:12.5px;color:var(--muted);line-height:1.45}
+
+  .snum{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--line);
+        display:block;margin-bottom:2px}
+  .axis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--steel)}
+  .dual{position:relative}
+  .noseries{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+            font-size:12px;color:var(--steel);text-align:center;padding:0 20px}
+  .gl{font-family:var(--mono);font-size:8px}
+
   .empty{border:1px dashed var(--line);border-radius:14px;padding:14px;color:var(--muted);font-size:12.5px}
   .flag{border-left:2px solid var(--alert);padding-left:10px;margin-top:9px;font-size:12.5px;color:var(--bone)}
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
@@ -437,12 +594,26 @@ const html = `<title>Where You Actually Are</title>
   <span class="eyebrow">Review</span>
   <h1>Where you actually are</h1>
   <p class="sub" style="margin-top:8px">
-    Four weeks of lifting, ${weeksElapsed} of turning up. Nothing here is a projection.
+    ${weeksElapsed} weeks in. Nothing here is a projection.
   </p>
 
-  <!-- ============ 1. body scorecard ============ -->
+  <!-- ============ coach's notes ============ -->
+  <div class="notes">
+    ${coachNotes
+      .map(
+        (n) => `<div class="n">
+      <span class="nq">${esc(n.q)}</span>
+      <span class="nv">${esc(n.verdict)}</span>
+      <span class="nd">${esc(n.detail)}</span>
+    </div>`,
+      )
+      .join("\n    ")}
+  </div>
+
+  <!-- ============ 1. STRENGTH ============ -->
   <section>
-    <h2>Am I building all of it?</h2>
+    <span class="snum">01</span>
+    <h2>Am I getting stronger — everywhere?</h2>
     <div class="score">
       ${COLUMNS.map((c) => {
         const st = columnState(c);
@@ -488,12 +659,10 @@ const html = `<title>Where You Actually Are</title>
     </div>
 
     ${neglected.map((l) => `<p class="flag">${esc(l)}</p>`).join("\n    ")}
-  </section>
 
-  <!-- ============ 2. starred lifts ============ -->
-  <section>
-    <h2>The starred lifts</h2>
-    <div class="card">
+  <!-- ---- starred lifts, inside the strength section ---- -->
+    <p class="tiny" style="margin-top:18px">The starred lifts</p>
+    <div class="card" style="margin-top:6px">
       <table>
         <tr><th>Lift</th><th class="n">Next</th><th class="n">Last moved</th></tr>
         ${groups
@@ -502,7 +671,9 @@ const html = `<title>Where You Actually Are</title>
             ({ g, st }) => `<tr>
           <td>${esc(st.name)}<br><span class="gmeta">${esc(g.group)}</span></td>
           <td class="n">${st.workingWeight ?? "find it"}${st.workingWeight ? " lb" : ""}</td>
-          <td class="n">${st.lastMoved ? esc(st.lastMoved.slice(5)) : "never"}</td>
+          <td class="n"${
+            st.lastMoved && st.lastMoved < "2026-10-01" ? ' style="color:var(--clay)"' : ""
+          }>${st.lastMoved ? esc(st.lastMoved.slice(5)) : "never"}</td>
         </tr>`,
           )
           .join("\n        ")}
@@ -510,9 +681,10 @@ const html = `<title>Where You Actually Are</title>
     </div>
   </section>
 
-  <!-- ============ 3. consistency ============ -->
+  <!-- ============ 2. CONSISTENCY ============ -->
   <section>
-    <h2>Am I consistent?</h2>
+    <span class="snum">02</span>
+    <h2>Am I being consistent?</h2>
     <div class="card">
       <div class="kpis">
         <span class="kpi">
@@ -522,14 +694,14 @@ const html = `<title>Where You Actually Are</title>
           }">${vsLifetime >= 0 ? "+" : ""}${vsLifetime.toFixed(1)} vs usual</span>
         </span>
         <span class="kpi">
-          <b>${lifetimeRate.toFixed(2)}</b><span class="tiny">per week, lifetime</span>
-          <span class="kdelta">${totalSessions} sessions / ${weeksElapsed} weeks</span>
+          <b>${lifetimeRate.toFixed(2)}</b><span class="tiny">per week</span>
+          <span class="kdelta">${totalSessions} over ${weeksElapsed} weeks</span>
         </span>
         <span class="kpi">
-          <b>${thisWeek.planned === null ? "—" : `${thisWeekTotal}/${thisWeek.planned}`}</b>
-          <span class="tiny">days hit</span>
+          <b>${esc(String(ctx.observed.medianSessionMin ?? "—"))}</b>
+          <span class="tiny">min typical</span>
           <span class="kdelta">${
-            thisWeek.planned === null ? "no plan for this week" : "against the plan"
+            overBudget ? `${overBudget} of last ${durations.length} over 35` : "inside budget"
           }</span>
         </span>
       </div>
@@ -550,9 +722,8 @@ const html = `<title>Where You Actually Are</title>
           .join("\n        ")}
       </svg>
       <p class="sub" style="margin-top:2px">
-        Sessions a week since ${esc(weekRows[0].monday)}. Dashed line is the lifetime
-        average of ${lifetimeRate.toFixed(2)}. Red dots are weeks with nothing — the
-        fracture layoff in October, and the illness at the end of November.
+        Sessions a week since ${esc(weekRows[0].monday)}. Dashed line is your lifetime
+        average of ${lifetimeRate.toFixed(2)}. Red dots are weeks with nothing.
       </p>
 
       <p class="tiny" style="margin-top:14px">Week by week — tap one for the days</p>
@@ -584,85 +755,73 @@ const html = `<title>Where You Actually Are</title>
     </div>
   </section>
 
-  <!-- ============ 4. are the plans honest ============ -->
+  <!-- ============ 3. BODY ============ -->
   <section>
-    <h2>Are the plans honest?</h2>
-    <div class="card">
-      <div class="row">
-        <span class="mono" style="font-size:26px">${esc(
-          String(ctx.observed.medianSessionMin ?? "—"),
-        )}<span class="tiny"> min median</span></span>
-        <span class="tiny">against a 30 min budget</span>
-      </div>
-      <table style="margin-top:10px">
-        ${durations
-          .map(
-            (d) => `<tr><td>${esc(d.date.slice(5))}</td>
-          <td class="n">${d.sets} sets</td>
-          <td class="n" style="color:${d.min > 35 ? "var(--clay)" : "var(--bone)"}">${d.min} min</td></tr>`,
-          )
-          .join("\n        ")}
-      </table>
-    </div>
-  </section>
+    <span class="snum">03</span>
+    <h2>Am I seeing results?</h2>
 
-  <!-- ============ 5. weight ============ -->
-  <section>
-    <h2>Weight</h2>
     <div class="card">
       <div class="row">
-        <span class="mono" style="font-size:26px">${
-          weightRows.length ? esc(Number(weightRows[weightRows.length - 1].weight_lbs).toFixed(1)) : "—"
-        }<span class="tiny"> lb</span></span>
-        <span class="tiny">${
-          weightRows.length > 1
-            ? `${(
-                Number(weightRows[weightRows.length - 1].weight_lbs) -
-                Number(weightRows[0].weight_lbs)
-              ).toFixed(1)} lb since ${esc(weightRows[0].date.slice(5))}`
-            : "no trend yet"
+        <span>
+          <span class="mono" style="font-size:26px">${
+            weightRows.length ? esc(Number(weightRows[weightRows.length - 1].weight_lbs).toFixed(1)) : "—"
+          }</span><span class="tiny"> lb</span>
+        </span>
+        <span class="tiny" style="color:${
+          weightDelta !== null && Math.abs(weightDelta) < 1 ? "var(--clay)" : "var(--bone)"
+        }">${
+          weightDelta === null
+            ? "no trend yet"
+            : `${weightDelta > 0 ? "+" : ""}${weightDelta.toFixed(1)} lb in ${weeksElapsed} weeks`
         }</span>
       </div>
-      <p class="sub" style="margin-top:8px">
-        ${weightRows.length} readings. Flat for three and a half months against a fat-loss
-        goal, which is the whole answer: intake is at maintenance.
+      ${lineChart({
+        points: weightRows.map((w) => ({ label: w.date, value: Number(w.weight_lbs) })),
+        colour: "var(--sage)",
+        // Six pounds minimum: scaling to the real 0.5 lb range would draw a mountain and
+        // the flatness IS the finding.
+        minSpan: 6,
+      })}
+      <div class="axis">
+        <span>${esc(weightRows[0]?.date.slice(5) ?? "")}</span>
+        <span>${esc(weightRows[weightRows.length - 1]?.date.slice(5) ?? "")}</span>
+      </div>
+      <p class="sub" style="margin-top:6px">
+        ${weightRows.length} readings. Flat against a fat-loss goal means intake is at
+        maintenance — that is the whole answer, and it needed no food diary.
       </p>
-      <table style="margin-top:8px">
-        ${weightRows
-          .slice()
-          .reverse()
-          .map((w) => `<tr><td>${esc(w.date)}</td><td class="n">${Number(w.weight_lbs).toFixed(1)} lb</td></tr>`)
-          .join("\n        ")}
-      </table>
     </div>
-  </section>
 
-  <!-- ============ 6. nutrition — deliberately shown empty ============ -->
-  <section>
-    <h2>Protein &amp; calories</h2>
-    <div class="card">
-      <p class="tiny">Protein · target ${pTarget} g</p>
+    <div class="card" style="margin-top:7px">
+      <p class="tiny">Protein &amp; calories · one component, both series</p>
+      <div class="dual">
+        <svg viewBox="0 0 380 72" class="plot" role="img" aria-label="Protein and calories over time">
+          <line x1="0" y1="18" x2="380" y2="18" stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
+          <line x1="0" y1="48" x2="380" y2="48" stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
+          <text x="2" y="14" class="gl" fill="var(--mist)">protein target ${pTarget} g</text>
+          <text x="2" y="60" class="gl" fill="var(--clay)">calorie target ${gymTarget.target}</text>
+        </svg>
+        <div class="noseries">No days logged yet — the lines appear as you tap.</div>
+      </div>
+
+      <p class="tiny" style="margin-top:14px">Protein · target ${pTarget} g</p>
       <div class="taps">
         ${proteinOptions(pTarget)
           .map((o) => `<span class="tap"><b>${esc(o.label)}</b><span>${esc(o.range)}</span></span>`)
           .join("\n        ")}
       </div>
 
-      <p class="tiny" style="margin-top:14px">Calories · gym day target ${
-        gymTarget.target
-      } (maintenance ${gymTarget.maintenance})</p>
+      <p class="tiny" style="margin-top:12px">Calories · gym day ${gymTarget.target} (maintenance ${gymTarget.maintenance})</p>
       <div class="taps three">
         ${calorieOptions(gymTarget.target)
           .map((o) => `<span class="tap"><b>${esc(o.label)}</b><span>${esc(o.range)}</span></span>`)
           .join("\n        ")}
       </div>
 
-      <div class="empty" style="margin-top:14px">
-        <strong style="color:var(--bone)">Nothing logged yet.</strong><br>
-        This is the empty state on purpose — the panel has to be useful before a single tap,
-        because a dashboard that degrades into blank tiles is how nutrition tracking fails a
-        second time. Once there are taps it reads “5 of 7 days at Solid or better”, never an
-        average of invented midpoints.
+      <div class="empty" style="margin-top:12px">
+        Shown empty on purpose — this is the state it will be in most of the time, and the
+        panel has to be worth looking at before a single tap. Once there are taps it reads
+        &ldquo;5 of 7 days at Solid or better&rdquo;, never an average of invented midpoints.
       </div>
     </div>
   </section>

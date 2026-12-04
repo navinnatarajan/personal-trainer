@@ -83,8 +83,16 @@ export function summariseMuscleGroups(input: {
     // in it has ever been logged, which is exactly what the panel needs to say.
     const anchor = inGroup.find((e) => e.preference === "anchor") ?? null;
 
+    // Only lifts actually trained inside the window.
+    //
+    // progression reports add_weight for any lift whose last session cleared its range,
+    // however long ago that was — so an unfiltered list named every lift last touched in
+    // September and the real output read "getting stronger: yes, on 14 lifts". True of the
+    // computation and useless as a statement. An earned increase is only news if the work
+    // that earned it is recent.
+    const trainedInWindow = new Set(inWindow.map((x) => x.exerciseId));
     const earned = inGroup
-      .filter((e) => progById.get(e.id)?.action === "add_weight")
+      .filter((e) => trainedInWindow.has(e.id) && progById.get(e.id)?.action === "add_weight")
       .map((e) => e.name);
 
     return {

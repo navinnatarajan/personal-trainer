@@ -158,6 +158,27 @@ describe("summariseMuscleGroups", () => {
     expect(s.stalled).toEqual([]);
   });
 
+  it("does not call a stale clearance an earned increase", () => {
+    /*
+     * progression reports add_weight for any lift whose last session cleared its range,
+     * however long ago. Unfiltered, the real data produced "getting stronger: yes, on 14
+     * lifts" — naming lifts last trained three months earlier. True of the computation,
+     * useless as a statement.
+     */
+    const stale = summariseMuscleGroups({
+      exercises: EX,
+      history: [sess("bench", "2026-09-01", 125)],
+      progression: [prog("bench", "add_weight", 130)],
+      today: TODAY,
+      windowWeeks: 4,
+    }).find((x) => x.group === "Chest")!;
+    expect(stale.setsInWindow).toBe(0);
+    expect(stale.earned).toEqual([]);
+    // Still has history, and the starred lift still reports its working weight.
+    expect(stale.neverTrained).toBe(false);
+    expect(stale.starred!.workingWeight).toBe(130);
+  });
+
   it("lists lifts that earned an increase", () => {
     expect(get("Chest").earned).toEqual(["Incline Bench (BB)"]);
     expect(get("Back").earned).toEqual([]);

@@ -88,6 +88,22 @@
   .tap span{font-family:var(--mono);font-size:10.5px;color:var(--steel)}
   .taps.three{grid-template-columns:repeat(3,1fr)}
 
+  /* ---- coach's notes: one verdict per question, above the detail ---- */
+  .notes{margin-top:18px;display:flex;flex-direction:column;gap:7px}
+  .notes .n{background:var(--surface);border:1px solid var(--line);border-left:2px solid var(--sage);
+            border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+  .nq{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
+  .nv{font-size:14.5px;font-weight:600;line-height:1.3}
+  .nd{font-size:12.5px;color:var(--muted);line-height:1.45}
+
+  .snum{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--line);
+        display:block;margin-bottom:2px}
+  .axis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--steel)}
+  .dual{position:relative}
+  .noseries{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+            font-size:12px;color:var(--steel);text-align:center;padding:0 20px}
+  .gl{font-family:var(--mono);font-size:8px}
+
   .empty{border:1px dashed var(--line);border-radius:14px;padding:14px;color:var(--muted);font-size:12.5px}
   .flag{border-left:2px solid var(--alert);padding-left:10px;margin-top:9px;font-size:12.5px;color:var(--bone)}
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
@@ -104,12 +120,32 @@
   <span class="eyebrow">Review</span>
   <h1>Where you actually are</h1>
   <p class="sub" style="margin-top:8px">
-    Four weeks of lifting, 15 of turning up. Nothing here is a projection.
+    15 weeks in. Nothing here is a projection.
   </p>
 
-  <!-- ============ 1. body scorecard ============ -->
+  <!-- ============ coach's notes ============ -->
+  <div class="notes">
+    <div class="n">
+      <span class="nq">Am I getting stronger?</span>
+      <span class="nv">Yes, on 7 lifts.</span>
+      <span class="nd">Preacher Curl (Machine), Incline DB Curl, Incline Bench (BB) and 4 more earned an increase. Lateral Raise has not moved since 2026-08-25. Core never logged at all.</span>
+    </div>
+    <div class="n">
+      <span class="nq">Am I consistent?</span>
+      <span class="nv">Holding — 2 this week against a 1.8 average.</span>
+      <span class="nd">27 sessions across 15 weeks. 4 weeks with nothing — the fracture and the illness. Sessions run 32 min typically, 3 of the last 8 over 35.</span>
+    </div>
+    <div class="n">
+      <span class="nq">Am I seeing results?</span>
+      <span class="nv">No — weight has not moved.</span>
+      <span class="nd">190.0 lb now, 189.5 on 2026-08-24. Flat against a fat-loss goal means intake is at maintenance — that is the answer, and it needed no food diary. Protein and calories: nothing logged yet.</span>
+    </div>
+  </div>
+
+  <!-- ============ 1. STRENGTH ============ -->
   <section>
-    <h2>Am I building all of it?</h2>
+    <span class="snum">01</span>
+    <h2>Am I getting stronger — everywhere?</h2>
     <div class="score">
       <details class="tile">
         <summary>
@@ -216,12 +252,10 @@
     </div>
 
     <p class="flag">Core has never been logged, despite being prescribed 2 times. Programming it again as-is will not change that — make it shorter, or put it before the work that is getting done.</p>
-  </section>
 
-  <!-- ============ 2. starred lifts ============ -->
-  <section>
-    <h2>The starred lifts</h2>
-    <div class="card">
+  <!-- ---- starred lifts, inside the strength section ---- -->
+    <p class="tiny" style="margin-top:18px">The starred lifts</p>
+    <div class="card" style="margin-top:6px">
       <table>
         <tr><th>Lift</th><th class="n">Next</th><th class="n">Last moved</th></tr>
         <tr>
@@ -247,7 +281,7 @@
         <tr>
           <td>Lateral Raise<br><span class="gmeta">Shoulders</span></td>
           <td class="n">22.5 lb</td>
-          <td class="n">08-25</td>
+          <td class="n" style="color:var(--clay)">08-25</td>
         </tr>
         <tr>
           <td>Tricep Extension (Machine)<br><span class="gmeta">Triceps</span></td>
@@ -258,9 +292,10 @@
     </div>
   </section>
 
-  <!-- ============ 3. consistency ============ -->
+  <!-- ============ 2. CONSISTENCY ============ -->
   <section>
-    <h2>Am I consistent?</h2>
+    <span class="snum">02</span>
+    <h2>Am I being consistent?</h2>
     <div class="card">
       <div class="kpis">
         <span class="kpi">
@@ -268,13 +303,13 @@
           <span class="kdelta" style="color:var(--moss)">+0.2 vs usual</span>
         </span>
         <span class="kpi">
-          <b>1.80</b><span class="tiny">per week, lifetime</span>
-          <span class="kdelta">27 sessions / 15 weeks</span>
+          <b>1.80</b><span class="tiny">per week</span>
+          <span class="kdelta">27 over 15 weeks</span>
         </span>
         <span class="kpi">
-          <b>2/4</b>
-          <span class="tiny">days hit</span>
-          <span class="kdelta">against the plan</span>
+          <b>32</b>
+          <span class="tiny">min typical</span>
+          <span class="kdelta">3 of last 8 over 35</span>
         </span>
       </div>
 
@@ -316,9 +351,8 @@
               fill="var(--sage)"/>
       </svg>
       <p class="sub" style="margin-top:2px">
-        Sessions a week since 2026-08-24. Dashed line is the lifetime
-        average of 1.80. Red dots are weeks with nothing — the
-        fracture layoff in October, and the illness at the end of November.
+        Sessions a week since 2026-08-24. Dashed line is your lifetime
+        average of 1.80. Red dots are weeks with nothing.
       </p>
 
       <p class="tiny" style="margin-top:14px">Week by week — tap one for the days</p>
@@ -490,70 +524,46 @@
     </div>
   </section>
 
-  <!-- ============ 4. are the plans honest ============ -->
+  <!-- ============ 3. BODY ============ -->
   <section>
-    <h2>Are the plans honest?</h2>
-    <div class="card">
-      <div class="row">
-        <span class="mono" style="font-size:26px">32<span class="tiny"> min median</span></span>
-        <span class="tiny">against a 30 min budget</span>
-      </div>
-      <table style="margin-top:10px">
-        <tr><td>11-11</td>
-          <td class="n">6 sets</td>
-          <td class="n" style="color:var(--bone)">27 min</td></tr>
-        <tr><td>11-13</td>
-          <td class="n">6 sets</td>
-          <td class="n" style="color:var(--bone)">32 min</td></tr>
-        <tr><td>11-14</td>
-          <td class="n">3 sets</td>
-          <td class="n" style="color:var(--clay)">55 min</td></tr>
-        <tr><td>11-16</td>
-          <td class="n">7 sets</td>
-          <td class="n" style="color:var(--bone)">32 min</td></tr>
-        <tr><td>11-18</td>
-          <td class="n">7 sets</td>
-          <td class="n" style="color:var(--bone)">31 min</td></tr>
-        <tr><td>11-19</td>
-          <td class="n">3 sets</td>
-          <td class="n" style="color:var(--clay)">36 min</td></tr>
-        <tr><td>11-22</td>
-          <td class="n">19 sets</td>
-          <td class="n" style="color:var(--clay)">55 min</td></tr>
-        <tr><td>12-03</td>
-          <td class="n">6 sets</td>
-          <td class="n" style="color:var(--bone)">29 min</td></tr>
-      </table>
-    </div>
-  </section>
+    <span class="snum">03</span>
+    <h2>Am I seeing results?</h2>
 
-  <!-- ============ 5. weight ============ -->
-  <section>
-    <h2>Weight</h2>
     <div class="card">
       <div class="row">
-        <span class="mono" style="font-size:26px">190.0<span class="tiny"> lb</span></span>
-        <span class="tiny">0.5 lb since 08-24</span>
+        <span>
+          <span class="mono" style="font-size:26px">190.0</span><span class="tiny"> lb</span>
+        </span>
+        <span class="tiny" style="color:var(--clay)">+0.5 lb in 15 weeks</span>
       </div>
-      <p class="sub" style="margin-top:8px">
-        5 readings. Flat for three and a half months against a fat-loss
-        goal, which is the whole answer: intake is at maintenance.
+      <svg viewBox="0 0 380 64" class="plot" role="img" aria-label="trend">
+      
+      <polyline points="0.0,34.7 95.0,29.3 190.0,29.3 285.0,29.3 380.0,29.3" fill="none" stroke="var(--sage)" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="0.0" cy="34.7" r="2.5" fill="var(--sage)"/><circle cx="95.0" cy="29.3" r="2.5" fill="var(--sage)"/><circle cx="190.0" cy="29.3" r="2.5" fill="var(--sage)"/><circle cx="285.0" cy="29.3" r="2.5" fill="var(--sage)"/><circle cx="380.0" cy="29.3" r="4" fill="var(--sage)"/>
+    </svg>
+      <div class="axis">
+        <span>08-24</span>
+        <span>11-28</span>
+      </div>
+      <p class="sub" style="margin-top:6px">
+        5 readings. Flat against a fat-loss goal means intake is at
+        maintenance — that is the whole answer, and it needed no food diary.
       </p>
-      <table style="margin-top:8px">
-        <tr><td>2026-11-28</td><td class="n">190.0 lb</td></tr>
-        <tr><td>2026-11-24</td><td class="n">190.0 lb</td></tr>
-        <tr><td>2026-10-31</td><td class="n">190.0 lb</td></tr>
-        <tr><td>2026-09-01</td><td class="n">190.0 lb</td></tr>
-        <tr><td>2026-08-24</td><td class="n">189.5 lb</td></tr>
-      </table>
     </div>
-  </section>
 
-  <!-- ============ 6. nutrition — deliberately shown empty ============ -->
-  <section>
-    <h2>Protein &amp; calories</h2>
-    <div class="card">
-      <p class="tiny">Protein · target 190 g</p>
+    <div class="card" style="margin-top:7px">
+      <p class="tiny">Protein &amp; calories · one component, both series</p>
+      <div class="dual">
+        <svg viewBox="0 0 380 72" class="plot" role="img" aria-label="Protein and calories over time">
+          <line x1="0" y1="18" x2="380" y2="18" stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
+          <line x1="0" y1="48" x2="380" y2="48" stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
+          <text x="2" y="14" class="gl" fill="var(--mist)">protein target 190 g</text>
+          <text x="2" y="60" class="gl" fill="var(--clay)">calorie target 2600</text>
+        </svg>
+        <div class="noseries">No days logged yet — the lines appear as you tap.</div>
+      </div>
+
+      <p class="tiny" style="margin-top:14px">Protein · target 190 g</p>
       <div class="taps">
         <span class="tap"><b>Hit it</b><span>190 g or more</span></span>
         <span class="tap"><b>Solid</b><span>150-189 g</span></span>
@@ -561,19 +571,17 @@
         <span class="tap"><b>Missed</b><span>under 115 g</span></span>
       </div>
 
-      <p class="tiny" style="margin-top:14px">Calories · gym day target 2600 (maintenance 2750)</p>
+      <p class="tiny" style="margin-top:12px">Calories · gym day 2600 (maintenance 2750)</p>
       <div class="taps three">
         <span class="tap"><b>Under</b><span>below 2400</span></span>
         <span class="tap"><b>About right</b><span>2400-2800</span></span>
         <span class="tap"><b>Over</b><span>above 2800</span></span>
       </div>
 
-      <div class="empty" style="margin-top:14px">
-        <strong style="color:var(--bone)">Nothing logged yet.</strong><br>
-        This is the empty state on purpose — the panel has to be useful before a single tap,
-        because a dashboard that degrades into blank tiles is how nutrition tracking fails a
-        second time. Once there are taps it reads “5 of 7 days at Solid or better”, never an
-        average of invented midpoints.
+      <div class="empty" style="margin-top:12px">
+        Shown empty on purpose — this is the state it will be in most of the time, and the
+        panel has to be worth looking at before a single tap. Once there are taps it reads
+        &ldquo;5 of 7 days at Solid or better&rdquo;, never an average of invented midpoints.
       </div>
     </div>
   </section>
