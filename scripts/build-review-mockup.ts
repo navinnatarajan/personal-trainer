@@ -61,7 +61,7 @@ const [
     db.from("exercises").select("id, name, muscle_group, preference"),
     db.from("planned_exercises").select("exercises(muscle_group)"),
     db.from("planned_sessions").select("date").eq("user_id", USER),
-    db.from("body_metrics").select("date, weight_lbs").eq("user_id", USER).order("date"),
+    db.from("body_metrics").select("date, weight_lbs, bodyfat_pct").eq("user_id", USER).order("date"),
     db
       .from("sessions")
       .select("date, status, data_quality, representative, active_ms, reported_duration_min, set_logs(id)")
@@ -188,7 +188,12 @@ if (bmr === null || pTarget === null) {
   );
 }
 const gymTarget = calorieTarget(bmr, "gym")!;
-const weightRows = (weights ?? []) as Array<{ date: string; weight_lbs: number | string }>;
+const weightRows = (weights ?? []) as Array<{
+  date: string;
+  weight_lbs: number | string;
+  bodyfat_pct: number | string | null;
+}>;
+const bodyFat = weightRows.filter((w) => w.bodyfat_pct !== null);
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 const esc = (s: unknown) => String(s).replace(/[&<>]/g, (c) => ENTITIES[c] ?? c);
@@ -387,6 +392,31 @@ function lineChart(opts: {
     </svg>`;
 }
 
+/* ----------------------------------------------------------- sample nutrition */
+/*
+ * Fourteen days of ILLUSTRATIVE protein and calorie figures, so the component can be
+ * judged before any real data exists.
+ *
+ * This is the one place on the page that is not real, and it is labelled as such in the
+ * markup — a dashed frame and an EXAMPLE chip. The standing rule is that every number
+ * here comes from the database; breaking it silently would make the whole page
+ * untrustworthy, so the exception is marked rather than hidden.
+ *
+ * Deterministic rather than random: a mockup that changes numbers every regeneration
+ * cannot be compared against the last version during review.
+ */
+function sampleSeries(targetP: number, targetC: number) {
+  // Small fixed offsets, written out rather than generated, so the shape is deliberate:
+  // mostly near target, two clear protein misses, a weekend over on calories.
+  const pct = [0.98, 0.84, 1.03, 0.72, 0.95, 1.06, 0.58, 0.91, 1.01, 0.88, 0.63, 0.97, 1.09, 0.93];
+  const cal = [0.99, 1.04, 0.96, 0.92, 1.01, 1.12, 1.18, 0.95, 0.98, 1.03, 0.89, 1.0, 1.08, 0.97];
+  return pct.map((f, i) => ({
+    day: i,
+    protein: Math.round((targetP * f) / 5) * 5,
+    calories: Math.round((targetC * cal[i]) / 25) * 25,
+  }));
+}
+
 /* ------------------------------------------------------------- coach's notes */
 /*
  * One verdict per question rather than a summary per section, which is what was asked
@@ -450,7 +480,7 @@ const coachNotes = [
       .join(" "),
   },
   {
-    q: "Am I seeing results?",
+    q: "Is it showing up in the mirror?",
     verdict:
       weightDelta === null
         ? "Not enough readings yet."
@@ -465,6 +495,9 @@ const coachNotes = [
         : null,
       weightDelta !== null && Math.abs(weightDelta) < 1
         ? "Flat against a fat-loss goal means intake is at maintenance — that is the answer, and it needed no food diary."
+        : null,
+      bodyFat.length < 2
+        ? "Body fat has one reading, so the only outcome measure available is weight."
         : null,
       "Protein and calories: nothing logged yet.",
     ]
@@ -578,11 +611,14 @@ const html = `<title>Where You Actually Are</title>
 
   .snum{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--line);
         display:block;margin-bottom:2px}
+  /* Inputs above, outcomes below: you act on the first three, you only watch the last. */
+  .band{margin:30px 0 0;padding-bottom:7px;border-bottom:1px solid var(--line);
+        font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.16em;
+        text-transform:uppercase;color:var(--sage)}
+  .example{border-style:dashed}
+  .chip{font-family:var(--mono);font-size:9px;letter-spacing:.12em;text-transform:uppercase;
+         color:var(--ink);background:var(--clay);border-radius:4px;padding:2px 6px}
   .axis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--steel)}
-  .dual{position:relative}
-  .noseries{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-            font-size:12px;color:var(--steel);text-align:center;padding:0 20px}
-  .gl{font-family:var(--mono);font-size:8px}
 
   .flag{border-left:2px solid var(--alert);padding-left:10px;margin-top:9px;font-size:12.5px;color:var(--bone)}
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
@@ -615,8 +651,10 @@ const html = `<title>Where You Actually Are</title>
       .join("\n    ")}
   </div>
 
+  <p class="band">Inputs — what you control</p>
+
   <!-- ============ 1. STRENGTH ============ -->
-  <section>
+  <section style="margin-top:12px">
     <span class="snum">01</span>
     <h2>Am I getting stronger — everywhere?</h2>
     <!--
@@ -779,10 +817,86 @@ const html = `<title>Where You Actually Are</title>
     </div>
   </section>
 
-  <!-- ============ 3. BODY ============ -->
+  <!-- ============ 3. NUTRITION (input) ============ -->
   <section>
     <span class="snum">03</span>
-    <h2>Am I seeing results?</h2>
+    <h2>Am I eating for it?</h2>
+    <div class="card">
+      <div class="row">
+        <span>
+          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / ${pTarget} g protein</span>
+        </span>
+        <span>
+          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / ${gymTarget.target} kcal</span>
+        </span>
+      </div>
+      <p class="sub" style="margin-top:4px">
+        Nothing logged yet. Protein and calories are one tap each on the Lift screen —
+        gram and calorie ranges, not percentages.
+      </p>
+    </div>
+
+    <!--
+      The one unreal thing on this page, and marked as such. Requested so the component
+      can be judged before any data exists; the standing rule is that every number here
+      comes from the database, so the exception is labelled rather than hidden.
+    -->
+    <div class="card example" style="margin-top:7px">
+      <div class="row">
+        <p class="tiny" style="margin:0">Fourteen days, once you are logging</p>
+        <span class="chip">example</span>
+      </div>
+      ${(() => {
+        const series = sampleSeries(pTarget, gymTarget.target);
+        const W = 380;
+        const H = 76;
+        const pLo = pTarget * 0.5;
+        const pHi = pTarget * 1.2;
+        const cLo = gymTarget.target * 0.75;
+        const cHi = gymTarget.target * 1.25;
+        const x = (i: number) => ((i / (series.length - 1)) * W).toFixed(1);
+        const yP = (v: number) => (H - ((v - pLo) / (pHi - pLo)) * H).toFixed(1);
+        const yC = (v: number) => (H - ((v - cLo) / (cHi - cLo)) * H).toFixed(1);
+        return `<svg viewBox="0 0 ${W} ${H + 4}" class="plot" role="img"
+          aria-label="Example protein and calories over fourteen days">
+          <line x1="0" y1="${yP(pTarget)}" x2="${W}" y2="${yP(pTarget)}"
+                stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
+          <line x1="0" y1="${yC(gymTarget.target)}" x2="${W}" y2="${yC(gymTarget.target)}"
+                stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
+          <polyline fill="none" stroke="var(--mist)" stroke-width="2" stroke-linejoin="round"
+                    points="${series.map((d, i) => `${x(i)},${yP(d.protein)}`).join(" ")}"/>
+          <polyline fill="none" stroke="var(--clay)" stroke-width="2" stroke-linejoin="round"
+                    points="${series.map((d, i) => `${x(i)},${yC(d.calories)}`).join(" ")}"/>
+          ${series
+            .map(
+              (d, i) =>
+                `<circle cx="${x(i)}" cy="${yP(d.protein)}" r="2.5" fill="var(--mist)"/>` +
+                `<circle cx="${x(i)}" cy="${yC(d.calories)}" r="2.5" fill="var(--clay)"/>`,
+            )
+            .join("")}
+        </svg>`;
+      })()}
+      <div class="axis"><span>14 days ago</span><span>today</span></div>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--mist)"></i>protein, target ${pTarget} g</span>
+        <span><i style="background:var(--clay)"></i>calories, target ${gymTarget.target}</span>
+      </div>
+      <p class="sub" style="margin-top:8px">
+        ${(() => {
+          const series = sampleSeries(pTarget, gymTarget.target);
+          const hits = series.filter((d) => d.protein >= pTarget * 0.8).length;
+          return `Read as &ldquo;${hits} of ${series.length} days at Solid or better on protein&rdquo; — a count of days in a band, never an average of invented midpoints.`;
+        })()}
+      </p>
+    </div>
+  </section>
+
+  <p class="band">Outcomes — what those produce</p>
+
+  <!-- ============ 4. OUTCOMES ============ -->
+  <section style="margin-top:12px">
+    <span class="snum">04</span>
+    <h2>Weight and composition</h2>
 
     <div class="card">
       <div class="row">
@@ -802,8 +916,6 @@ const html = `<title>Where You Actually Are</title>
       ${lineChart({
         points: weightRows.map((w) => ({ label: w.date, value: Number(w.weight_lbs) })),
         colour: "var(--sage)",
-        // Six pounds minimum: scaling to the real 0.5 lb range would draw a mountain and
-        // the flatness IS the finding.
         minSpan: 6,
       })}
       <div class="axis">
@@ -812,49 +924,32 @@ const html = `<title>Where You Actually Are</title>
       </div>
       <p class="sub" style="margin-top:6px">
         ${weightRows.length} readings. Flat against a fat-loss goal means intake is at
-        maintenance — that is the whole answer, and it needed no food diary.
+        maintenance — which is the point of putting this under outcomes: the three inputs
+        above are the only things that move it.
       </p>
     </div>
 
     <div class="card" style="margin-top:7px">
-      <!--
-        Same shape as the weight card above, deliberately: two headline figures, one
-        chart, one verdict.
-
-        The tap buttons that were here are gone. They were a logging control sitting on a
-        page you read — reference text with nothing attached to it, which is exactly the
-        complaint. Logging belongs on the Lift screen next to the session; this card's job
-        is to report what the logging produced.
-      -->
       <div class="row">
         <span>
-          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / ${pTarget} g protein</span>
+          <span class="mono" style="font-size:26px">${
+            bodyFat.length ? esc(Number(bodyFat[bodyFat.length - 1].bodyfat_pct).toFixed(1)) : "—"
+          }</span><span class="tiny"> % body fat</span>
         </span>
-        <span>
-          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / ${gymTarget.target} kcal</span>
-        </span>
+        <span class="tiny">${
+          bodyFat.length === 0
+            ? "never measured"
+            : bodyFat.length === 1
+              ? `one reading, ${esc(bodyFat[0].date)}`
+              : `${bodyFat.length} readings`
+        }</span>
       </div>
-
-      <div class="dual">
-        <svg viewBox="0 0 380 72" class="plot" role="img"
-             aria-label="Protein and calories against target">
-          <line x1="0" y1="20" x2="380" y2="20" stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
-          <line x1="0" y1="52" x2="380" y2="52" stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
-          <text x="2" y="16" class="gl" fill="var(--mist)">protein target</text>
-          <text x="2" y="64" class="gl" fill="var(--clay)">calorie target</text>
-        </svg>
-        <div class="noseries">Both lines fill in as you log</div>
-      </div>
-      <div class="axis">
-        <span>14 days ago</span>
-        <span>today</span>
-      </div>
-
       <p class="sub" style="margin-top:6px">
-        Nothing logged yet. Protein and calories are one tap each on the Lift screen —
-        gram and calorie ranges, not percentages — and land here as two lines against
-        their targets. Until then the weight trend above is doing the work, and on the
-        evidence of fifteen flat weeks it is doing it well enough.
+        ${
+          bodyFat.length < 2
+            ? "One reading cannot carry a trend, so there is no line here. This is the more useful outcome than weight for a recomposition — weight can sit still while this moves — and it needs a repeatable method before the number means anything."
+            : "Trend shown once there are enough readings taken the same way."
+        }
       </p>
     </div>
   </section>

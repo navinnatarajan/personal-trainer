@@ -102,11 +102,14 @@
 
   .snum{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--line);
         display:block;margin-bottom:2px}
+  /* Inputs above, outcomes below: you act on the first three, you only watch the last. */
+  .band{margin:30px 0 0;padding-bottom:7px;border-bottom:1px solid var(--line);
+        font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.16em;
+        text-transform:uppercase;color:var(--sage)}
+  .example{border-style:dashed}
+  .chip{font-family:var(--mono);font-size:9px;letter-spacing:.12em;text-transform:uppercase;
+         color:var(--ink);background:var(--clay);border-radius:4px;padding:2px 6px}
   .axis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--steel)}
-  .dual{position:relative}
-  .noseries{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-            font-size:12px;color:var(--steel);text-align:center;padding:0 20px}
-  .gl{font-family:var(--mono);font-size:8px}
 
   .flag{border-left:2px solid var(--alert);padding-left:10px;margin-top:9px;font-size:12.5px;color:var(--bone)}
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
@@ -139,14 +142,16 @@
       <span class="nd">27 sessions across 15 weeks. 4 weeks with nothing — the fracture and the illness. Sessions run 32 min typically, 3 of the last 8 over 35.</span>
     </div>
     <div class="n">
-      <span class="nq">Am I seeing results?</span>
+      <span class="nq">Is it showing up in the mirror?</span>
       <span class="nv">No — weight has not moved.</span>
-      <span class="nd">190.0 lb now, 189.5 on 2026-08-24. Flat against a fat-loss goal means intake is at maintenance — that is the answer, and it needed no food diary. Protein and calories: nothing logged yet.</span>
+      <span class="nd">190.0 lb now, 189.5 on 2026-08-24. Flat against a fat-loss goal means intake is at maintenance — that is the answer, and it needed no food diary. Body fat has one reading, so the only outcome measure available is weight. Protein and calories: nothing logged yet.</span>
     </div>
   </div>
 
+  <p class="band">Inputs — what you control</p>
+
   <!-- ============ 1. STRENGTH ============ -->
-  <section>
+  <section style="margin-top:12px">
     <span class="snum">01</span>
     <h2>Am I getting stronger — everywhere?</h2>
     <!--
@@ -519,10 +524,64 @@
     </div>
   </section>
 
-  <!-- ============ 3. BODY ============ -->
+  <!-- ============ 3. NUTRITION (input) ============ -->
   <section>
     <span class="snum">03</span>
-    <h2>Am I seeing results?</h2>
+    <h2>Am I eating for it?</h2>
+    <div class="card">
+      <div class="row">
+        <span>
+          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / 190 g protein</span>
+        </span>
+        <span>
+          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / 2600 kcal</span>
+        </span>
+      </div>
+      <p class="sub" style="margin-top:4px">
+        Nothing logged yet. Protein and calories are one tap each on the Lift screen —
+        gram and calorie ranges, not percentages.
+      </p>
+    </div>
+
+    <!--
+      The one unreal thing on this page, and marked as such. Requested so the component
+      can be judged before any data exists; the standing rule is that every number here
+      comes from the database, so the exception is labelled rather than hidden.
+    -->
+    <div class="card example" style="margin-top:7px">
+      <div class="row">
+        <p class="tiny" style="margin:0">Fourteen days, once you are logging</p>
+        <span class="chip">example</span>
+      </div>
+      <svg viewBox="0 0 380 80" class="plot" role="img"
+          aria-label="Example protein and calories over fourteen days">
+          <line x1="0" y1="21.7" x2="380" y2="21.7"
+                stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
+          <line x1="0" y1="38.0" x2="380" y2="38.0"
+                stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
+          <polyline fill="none" stroke="var(--mist)" stroke-width="2" stroke-linejoin="round"
+                    points="0.0,24.6 29.2,38.9 58.5,18.9 87.7,53.1 116.9,27.4 146.2,16.0 175.4,67.4 204.6,30.3 233.8,21.7 263.1,36.0 292.3,61.7 321.5,24.6 350.8,13.1 380.0,30.3"/>
+          <polyline fill="none" stroke="var(--clay)" stroke-width="2" stroke-linejoin="round"
+                    points="0.0,39.5 29.2,32.2 58.5,43.8 87.7,49.7 116.9,36.5 146.2,20.5 175.4,10.2 204.6,45.3 233.8,40.9 263.1,33.6 292.3,54.1 321.5,38.0 350.8,26.3 380.0,42.4"/>
+          <circle cx="0.0" cy="24.6" r="2.5" fill="var(--mist)"/><circle cx="0.0" cy="39.5" r="2.5" fill="var(--clay)"/><circle cx="29.2" cy="38.9" r="2.5" fill="var(--mist)"/><circle cx="29.2" cy="32.2" r="2.5" fill="var(--clay)"/><circle cx="58.5" cy="18.9" r="2.5" fill="var(--mist)"/><circle cx="58.5" cy="43.8" r="2.5" fill="var(--clay)"/><circle cx="87.7" cy="53.1" r="2.5" fill="var(--mist)"/><circle cx="87.7" cy="49.7" r="2.5" fill="var(--clay)"/><circle cx="116.9" cy="27.4" r="2.5" fill="var(--mist)"/><circle cx="116.9" cy="36.5" r="2.5" fill="var(--clay)"/><circle cx="146.2" cy="16.0" r="2.5" fill="var(--mist)"/><circle cx="146.2" cy="20.5" r="2.5" fill="var(--clay)"/><circle cx="175.4" cy="67.4" r="2.5" fill="var(--mist)"/><circle cx="175.4" cy="10.2" r="2.5" fill="var(--clay)"/><circle cx="204.6" cy="30.3" r="2.5" fill="var(--mist)"/><circle cx="204.6" cy="45.3" r="2.5" fill="var(--clay)"/><circle cx="233.8" cy="21.7" r="2.5" fill="var(--mist)"/><circle cx="233.8" cy="40.9" r="2.5" fill="var(--clay)"/><circle cx="263.1" cy="36.0" r="2.5" fill="var(--mist)"/><circle cx="263.1" cy="33.6" r="2.5" fill="var(--clay)"/><circle cx="292.3" cy="61.7" r="2.5" fill="var(--mist)"/><circle cx="292.3" cy="54.1" r="2.5" fill="var(--clay)"/><circle cx="321.5" cy="24.6" r="2.5" fill="var(--mist)"/><circle cx="321.5" cy="38.0" r="2.5" fill="var(--clay)"/><circle cx="350.8" cy="13.1" r="2.5" fill="var(--mist)"/><circle cx="350.8" cy="26.3" r="2.5" fill="var(--clay)"/><circle cx="380.0" cy="30.3" r="2.5" fill="var(--mist)"/><circle cx="380.0" cy="42.4" r="2.5" fill="var(--clay)"/>
+        </svg>
+      <div class="axis"><span>14 days ago</span><span>today</span></div>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--mist)"></i>protein, target 190 g</span>
+        <span><i style="background:var(--clay)"></i>calories, target 2600</span>
+      </div>
+      <p class="sub" style="margin-top:8px">
+        Read as &ldquo;11 of 14 days at Solid or better on protein&rdquo; — a count of days in a band, never an average of invented midpoints.
+      </p>
+    </div>
+  </section>
+
+  <p class="band">Outcomes — what those produce</p>
+
+  <!-- ============ 4. OUTCOMES ============ -->
+  <section style="margin-top:12px">
+    <span class="snum">04</span>
+    <h2>Weight and composition</h2>
 
     <div class="card">
       <div class="row">
@@ -542,49 +601,20 @@
       </div>
       <p class="sub" style="margin-top:6px">
         5 readings. Flat against a fat-loss goal means intake is at
-        maintenance — that is the whole answer, and it needed no food diary.
+        maintenance — which is the point of putting this under outcomes: the three inputs
+        above are the only things that move it.
       </p>
     </div>
 
     <div class="card" style="margin-top:7px">
-      <!--
-        Same shape as the weight card above, deliberately: two headline figures, one
-        chart, one verdict.
-
-        The tap buttons that were here are gone. They were a logging control sitting on a
-        page you read — reference text with nothing attached to it, which is exactly the
-        complaint. Logging belongs on the Lift screen next to the session; this card's job
-        is to report what the logging produced.
-      -->
       <div class="row">
         <span>
-          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / 190 g protein</span>
+          <span class="mono" style="font-size:26px">18.5</span><span class="tiny"> % body fat</span>
         </span>
-        <span>
-          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / 2600 kcal</span>
-        </span>
+        <span class="tiny">one reading, 2026-08-24</span>
       </div>
-
-      <div class="dual">
-        <svg viewBox="0 0 380 72" class="plot" role="img"
-             aria-label="Protein and calories against target">
-          <line x1="0" y1="20" x2="380" y2="20" stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
-          <line x1="0" y1="52" x2="380" y2="52" stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
-          <text x="2" y="16" class="gl" fill="var(--mist)">protein target</text>
-          <text x="2" y="64" class="gl" fill="var(--clay)">calorie target</text>
-        </svg>
-        <div class="noseries">Both lines fill in as you log</div>
-      </div>
-      <div class="axis">
-        <span>14 days ago</span>
-        <span>today</span>
-      </div>
-
       <p class="sub" style="margin-top:6px">
-        Nothing logged yet. Protein and calories are one tap each on the Lift screen —
-        gram and calorie ranges, not percentages — and land here as two lines against
-        their targets. Until then the weight trend above is doing the work, and on the
-        evidence of fifteen flat weeks it is doing it well enough.
+        One reading cannot carry a trend, so there is no line here. This is the more useful outcome than weight for a recomposition — weight can sit still while this moves — and it needs a repeatable method before the number means anything.
       </p>
     </div>
   </section>

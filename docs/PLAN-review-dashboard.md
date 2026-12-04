@@ -550,3 +550,57 @@ The HTML comment explaining the radio pattern contained the word `details` wrapp
 backticks — inside a backtick template literal, which terminated the template and produced
 two syntax errors twelve lines later with no obvious connection to the cause. Prose inside
 a template literal cannot use backticks for code formatting.
+
+---
+
+# Addendum 6, 2026-12-04 — inputs and outcomes
+
+Restructured on review into four sections under two bands, which is a better frame than
+the three questions it replaces:
+
+**Inputs — what you control**
+1. Strength by muscle group
+2. Consistency
+3. Nutrition
+
+**Outcomes — what those produce**
+4. Weight and composition
+
+The reason this is better than "am I seeing results" as a third section: it separates the
+things he can act on from the things he can only watch, and it puts protein and calories
+where they belong. They are behaviour outside the gym — an input — not a result. Weight and
+body fat are the only genuine outcomes, and they move only because the three inputs moved.
+
+Body fat gets its own card and currently reads "—, never measured... one reading,
+2026-08-24". It is the more useful outcome than weight for a recomposition, since weight
+can sit still while body fat moves — which is exactly what fifteen flat weeks against a
+fat-loss goal might be hiding. It needs a repeatable method before the number means
+anything, and the card says so rather than drawing a line through one point.
+
+## Sample data, and the rule it bends
+
+A reviewer asked for sample data so the nutrition component could be judged before any
+exists. Fourteen days of illustrative protein and calorie figures are now drawn — and
+**labelled**: dashed frame, an EXAMPLE chip, and its own card separate from the real
+(empty) one above it.
+
+The standing rule is that every number on this page comes from the database. Breaking it
+silently would make the whole page untrustworthy, since a reader cannot tell which figures
+to believe. Marking the exception keeps the rule intact.
+
+The series is written out by hand rather than generated randomly, for two reasons: the
+shape is deliberate — mostly near target, two clear protein misses, a weekend over on
+calories — and a mockup whose numbers change on every regeneration cannot be compared
+against the previous version during review.
+
+The verdict line under it demonstrates the reporting rule from Addendum 2: *"11 of 14 days
+at Solid or better on protein"*, a count of days in a band, never an average of fabricated
+midpoints.
+
+## Markup bug, twice now
+
+Splicing a new section into the template left a stray `</section>` for the second time,
+giving four openings against five closings. Both times the tag audit over the generated
+file caught it and reading the code did not. The audit now also checks that no CSS class is
+used without a rule and no rule defined without a use, which caught two dead blocks in the
+same pass.
