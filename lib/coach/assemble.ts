@@ -364,6 +364,7 @@ export async function assembleCoachContext(
     }));
 
   return {
+    exerciseSessions,
     identity: {
       sex: (profile.sex ?? null) as CoachContext["identity"]["sex"],
       heightIn: num(profile.height_in),

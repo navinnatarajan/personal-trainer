@@ -48,6 +48,7 @@ const emptyContext = {
   },
   progression: [],
   exerciseNames: {},
+  exerciseSessions: [],
   programmable: [],
   windowWeeks: 4,
   generatedAt: new Date().toISOString(),

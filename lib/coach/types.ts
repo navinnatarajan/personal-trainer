@@ -15,7 +15,7 @@
  *     is told when things were said.
  */
 
-import type { ProgressionState } from "../types";
+import type { ExerciseSession, ProgressionState } from "../types";
 import type { Tone } from "./tone";
 
 // ---------------------------------------------------------------------------
@@ -220,6 +220,14 @@ export interface CoachContext {
   episodic: EpisodicMemory;
   /** Computed by lib/progression.ts. Facts, not judgements — the model is told these. */
   progression: ProgressionState[];
+  /**
+   * One entry per (session, exercise), the same history progression reads.
+   *
+   * Exposed because the muscle-balance derivation needs it and was silently handed an
+   * empty array when it was not on the context — which its own test then passed against,
+   * since "Core was never trained" is true of no history at all.
+   */
+  exerciseSessions: ExerciseSession[];
   /**
    * Exercise id to name. ProgressionState references ids because that is what the logs
    * carry, but a prompt has to say "Cable Row". Kept as a map rather than denormalised

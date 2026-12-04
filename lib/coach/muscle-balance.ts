@@ -1,0 +1,210 @@
+/**
+ * Strength and coverage per muscle group.
+ *
+ * The point is not the dashboard panel. It is that a plan can be good lift by lift and
+ * still build a lopsided physique — strong back, untrained core — and nothing in the app
+ * could see that. Counting the library by group showed Shoulders at 58 logged sets and
+ * Core at zero, with Core having been prescribed and never performed. That was invisible
+ * until it was grouped.
+ *
+ * So this is deliberately shared: `findNeglectedMuscleGroups` renders into the coach
+ * prompt the same way `findNeglectedSessions` already does, which means the imbalance the
+ * dashboard shows is also a fact the next plan has to answer. One derivation, two readers.
+ */
+import { daysBetween } from "./derive";
+import type { ExerciseSession, ProgressionState } from "../types";
+
+export interface GroupExercise {
+  id: string;
+  name: string;
+  muscleGroup: string;
+  /** "anchor" marks the starred lift that represents the group. */
+  preference: string;
+}
+
+export interface StarredLift {
+  name: string;
+  /** What progression would prescribe next. Null for a lift with no usable history. */
+  workingWeight: number | null;
+  action: string;
+  /** When the working weight last changed, null if it never has. */
+  lastMoved: string | null;
+}
+
+export interface MuscleGroupSummary {
+  group: string;
+  setsInWindow: number;
+  /** Null means never trained at all — not "not recently". */
+  daysSinceTrained: number | null;
+  neverTrained: boolean;
+  starred: StarredLift | null;
+  /** Lifts in this group that have earned an increase. */
+  earned: string[];
+  /** Lifts held at the same weight across three or more sessions. */
+  stalled: string[];
+}
+
+const TOP = (s: ExerciseSession) => Math.max(...s.sets.map((x) => x.weightLbs));
+const ISO = (d: Date) => d.toISOString().slice(0, 10);
+
+/**
+ * One summary per muscle group present in the library.
+ *
+ * Groups with no history are included rather than filtered out. A missing row reads as
+ * "no data"; a row saying "never trained" is the finding.
+ */
+export function summariseMuscleGroups(input: {
+  exercises: ReadonlyArray<GroupExercise>;
+  history: ReadonlyArray<ExerciseSession>;
+  progression: ReadonlyArray<ProgressionState>;
+  today: string;
+  windowWeeks: number;
+}): MuscleGroupSummary[] {
+  const { exercises, history, progression, today, windowWeeks } = input;
+  const cutoff = windowWeeks * 7;
+  const progById = new Map(progression.map((p) => [p.exerciseId, p]));
+
+  const groups = [...new Set(exercises.map((e) => e.muscleGroup))].sort();
+
+  return groups.map((group) => {
+    const inGroup = exercises.filter((e) => e.muscleGroup === group);
+    const ids = new Set(inGroup.map((e) => e.id));
+    const sessions = history.filter((s) => ids.has(s.exerciseId) && s.sets.length > 0);
+
+    const inWindow = sessions.filter((s) => daysBetween(ISO(s.date), today) <= cutoff);
+    const setsInWindow = inWindow.reduce((a, s) => a + s.sets.length, 0);
+
+    const lastDate = sessions
+      .map((s) => ISO(s.date))
+      .sort()
+      .at(-1);
+
+    // An anchor is expected but not guaranteed: Core has no startable lift because nothing
+    // in it has ever been logged, which is exactly what the panel needs to say.
+    const anchor = inGroup.find((e) => e.preference === "anchor") ?? null;
+
+    const earned = inGroup
+      .filter((e) => progById.get(e.id)?.action === "add_weight")
+      .map((e) => e.name);
+
+    return {
+      group,
+      setsInWindow,
+      daysSinceTrained: lastDate ? daysBetween(lastDate, today) : null,
+      neverTrained: sessions.length === 0,
+      starred: anchor ? starredLift(anchor, sessions, progById.get(anchor.id)) : null,
+      earned,
+      stalled: inGroup
+        .filter((e) => isStalled(e.id, sessions, progById.get(e.id)))
+        .map((e) => e.name),
+    };
+  });
+}
+
+function starredLift(
+  anchor: GroupExercise,
+  sessions: ReadonlyArray<ExerciseSession>,
+  prog: ProgressionState | undefined,
+): StarredLift {
+  const mine = sessions
+    .filter((s) => s.exerciseId === anchor.id)
+    .slice()
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+  // When the weight last changed, walking backwards. Null when it never has, which is a
+  // different statement from "it moved a long time ago" and reads differently on the page.
+  let lastMoved: string | null = null;
+  for (let i = mine.length - 1; i > 0; i--) {
+    if (TOP(mine[i]) !== TOP(mine[i - 1])) {
+      lastMoved = ISO(mine[i].date);
+      break;
+    }
+  }
+
+  return {
+    name: anchor.name,
+    workingWeight:
+      prog && prog.action !== "establish_baseline" && prog.nextWeight > 0
+        ? prog.nextWeight
+        : null,
+    action: prog?.action ?? "establish_baseline",
+    lastMoved,
+  };
+}
+
+/**
+ * Held at the same top weight for three or more consecutive sessions, with no increase
+ * earned yet.
+ *
+ * Three rather than two: two sessions at one weight is how double progression is supposed
+ * to look while reps are being added, and flagging that would flag the method working.
+ *
+ * The earned-increase exclusion came from real data. Lateral Raise sat at 20 lb for six
+ * sessions from 1 September and then hit 12 on every set on 22 November, earning 22.5.
+ * Both "stalled for three months" and "earned a jump" were true, and showing them side by
+ * side read as a contradiction. A stall the user can do something about is one that has
+ * not broken; the long history is still visible through `lastMoved`, which says 25 August
+ * and tells the rest of the story without the two labels fighting.
+ */
+function isStalled(
+  exerciseId: string,
+  sessions: ReadonlyArray<ExerciseSession>,
+  prog: ProgressionState | undefined,
+): boolean {
+  if (prog?.action === "add_weight") return false;
+  const mine = sessions
+    .filter((s) => s.exerciseId === exerciseId)
+    .slice()
+    .sort((a, b) => b.date.getTime() - a.date.getTime());
+  if (mine.length < 3) return false;
+  const w = TOP(mine[0]);
+  return TOP(mine[1]) === w && TOP(mine[2]) === w;
+}
+
+/**
+ * Lines for the coach prompt about groups being under-served.
+ *
+ * Same shape and same purpose as `findNeglectedSessions`: a short statement of fact the
+ * model has to program around, not a judgement. `prescribedCounts` lets the strongest case
+ * be stated — a group that keeps being planned and never performed is a different problem
+ * from one that is simply not in the plan, and the fix for each is the opposite.
+ */
+export function findNeglectedMuscleGroups(
+  summaries: ReadonlyArray<MuscleGroupSummary>,
+  prescribedCounts: Record<string, number> = {},
+  windowWeeks = 4,
+): string[] {
+  const out: string[] = [];
+  for (const s of summaries) {
+    const prescribed = prescribedCounts[s.group] ?? 0;
+
+    if (s.neverTrained) {
+      out.push(
+        prescribed > 0
+          ? `${s.group} has never been logged, despite being prescribed ${prescribed} time${
+              prescribed === 1 ? "" : "s"
+            }. Programming it again as-is will not change that — make it shorter, or put it before the work that is getting done.`
+          : `${s.group} has never been logged and is not being programmed. Decide whether it belongs in the plan at all.`,
+      );
+      continue;
+    }
+
+    if (s.setsInWindow === 0) {
+      out.push(
+        `${s.group} has had no sets in the last ${windowWeeks} weeks` +
+          (s.daysSinceTrained !== null ? ` (${s.daysSinceTrained} days since the last one).` : "."),
+      );
+      continue;
+    }
+
+    // Trained, but thinly. The comparison is against the group that is doing best, because
+    // an absolute set count means nothing without knowing what a normal week looks like.
+    const busiest = Math.max(...summaries.map((x) => x.setsInWindow));
+    if (busiest > 0 && s.setsInWindow > 0 && s.setsInWindow <= Math.floor(busiest / 3)) {
+      out.push(
+        `${s.group} is thin: ${s.setsInWindow} sets in ${windowWeeks} weeks against ${busiest} for the best-served group.`,
+      );
+    }
+  }
+  return out;
+}

@@ -13,6 +13,7 @@ function context(): CoachContext {
     k2: "Cable Crunch",
   };
   return {
+    exerciseSessions: [],
     identity: { sex: null, heightIn: null, birthYear: null },
     environment: { gymType: null, equipment: [], gymName: null },
     preferences: {
