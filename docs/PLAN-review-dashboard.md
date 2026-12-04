@@ -97,3 +97,230 @@ exist a week ago.
 Whether the page should also show the standing coaching rules — there are 12, they are
 invisible in the app today, and he has asked to see them. It may belong on `/profile`
 rather than here; it is listed in `FEEDBACK.md` either way.
+
+---
+
+# Addendum, 2026-12-04 — daily logging, nutrition, and strength by muscle group
+
+Four additions requested: daily weight, manual calories and protein, physical activity
+outside the gym, and strength grouped by muscle group with starred lifts and a silhouette.
+
+Taking them in order of how confident I am, which is not the order they were asked in.
+
+---
+
+## 1. One thing to flag first: there is an active rule against this
+
+`coaching_rules` holds this, seeded from the coaching-method doc and still active:
+
+> **Do not build anything that depends on daily nutrition logging, and change a failed ask
+> rather than repeating it.**
+>
+> *Rationale: one complete day of nutrition logged in roughly three months, raised in most
+> check-ins with no behaviour change. Repeating a failed request is a coaching error, not
+> athlete non-compliance.*
+
+This is not a reason to refuse — it is his project and his call, and the rule was written
+about *depending* on daily logging rather than offering it. But the evidence behind it is
+strong enough that building daily calorie fields as the primary surface would be repeating
+the exact ask that produced one day in three months.
+
+**The rule also says what to do instead: change the ask.** So the recommendation below
+keeps everything requested and changes the granularity, because there is a second piece of
+evidence that makes the case on its own.
+
+### The weight log already answered the question nutrition logging was meant to answer
+
+Five readings, every one of them real:
+
+| date | weight |
+|---|---|
+| 24 Aug | 189.5 lb |
+| 1 Sep | 190.0 lb |
+| 31 Oct | 190.0 lb |
+| 24 Nov | 190.0 lb |
+| 28 Nov | 190.0 lb |
+
+**Flat for three and a half months**, against a stated goal of losing body fat. That is a
+complete answer — intake is at maintenance — and it was obtained from five numbers and zero
+calorie logs. Whatever the food diary would have said, the scale already said it.
+
+### Recommendation
+
+Build all three fields. Make **weight** the thing the app asks for, and make the other two
+optional and coarse:
+
+| | ask | why |
+|---|---|---|
+| **Weight** | one number, daily | Two seconds, and it is the signal that actually closes the loop. Highest value per tap in the whole app. |
+| **Protein** | one tap: hit / close / missed, against a target | Counting grams is the ask that failed. A three-state tap is a different ask. A grams field sits behind it for anyone who wants it. |
+| **Calories** | optional number, never prompted twice | Shown as a *target* every day, asked for never. The weight trend already reports whether it was right. |
+
+**Hard design constraint, from the rule:** every nutrition panel on the dashboard must be
+useful when it is empty. If the protein panel is blank for a week, the page must still
+answer "am I getting stronger" and "is my weight moving" without a hole in it. A dashboard
+that degrades into empty tiles is how this feature fails the second time.
+
+---
+
+## 2. Calorie targets by day type
+
+Requested, and computable from the profile with no new input. Mifflin-St Jeor on his actual
+stats — 86.2 kg, 190.5 cm, age 35, male — gives a BMR of **1882 kcal**:
+
+| day type | multiplier | maintenance | suggested target |
+|---|---|---|---|
+| rest | 1.30 | ~2447 | 2200 |
+| gym | 1.45 | ~2730 | 2600 |
+| sport | 1.65 | ~3106 | 3000 |
+
+Protein target at 1 g per lb of bodyweight: **190 g**, with 170 g as the floor worth
+counting as a hit.
+
+Across a typical week — two rest, four gym, one sport — the suggested targets run about
+1,100 kcal under maintenance, roughly 0.3 lb a week. Slow on purpose: he is a novice
+training for fat loss and muscle gain at once, and a steeper deficit costs the second goal.
+
+**These are estimates and the page should say so.** A BMR formula has a real error bar per
+person, and the honest calibration is the weight trend over three weeks, not the formula.
+The targets are a starting point the scale then corrects.
+
+The day type comes from what is logged, not from the plan: a planned gym day he skipped is
+a rest day for this purpose.
+
+---
+
+## 3. Activity logging, and a side effect worth more than the feature
+
+A new `activity_log` table: `date`, `kind` (sport / cardio / PT / walk / other), `name`,
+`minutes`, `intensity`, `notes`.
+
+**Not `sessions`.** That table carries progression semantics — `representative`,
+`data_quality`, `planned_session_id`, `set_logs` — that mean nothing for a game of
+basketball, and every existing consumer of it assumes sessions are lifting. Adding a `kind`
+column would require a filter in each of them that none has today, and missing one would
+silently corrupt progression or adherence. A separate table costs one join on the dashboard
+and keeps the lifting spine clean.
+
+**Not `user_activities` either.** That holds the recurring *schedule* — "Basketball, Tue,
+hard" — not occurrences. Both are needed and they are different facts.
+
+### The side effect
+
+`user_activities` is empty, which is why the stored correction rule **"never schedule leg
+press the day after PT"** has never been able to fire: the coach is told the rule and never
+told which days PT falls on. Logging PT as an activity makes that rule operative for the
+first time. The export confirmed one PT date and one cancellation; two Tuesdays is not a
+schedule, and this is the input that replaces the guess.
+
+That alone is worth more than the dashboard panel it feeds.
+
+### On the Lift page
+
+Answers the "rest day has nothing to do" problem directly: a rest day shows the weight
+field and a one-tap "log something else" rather than the word *Rest* and no affordance.
+
+---
+
+## 4. Strength by muscle group
+
+The strongest request of the four, and the data already proves the point before anything is
+built:
+
+| group | logged sets | top lift |
+|---|---|---|
+| Shoulders | 58 | Lateral Raise (31) |
+| Back | 48 | Wide Grip Lat Pulldown (27) |
+| Legs | 41 | Leg Press (20) |
+| Chest | 37 | Incline Bench (27) |
+| Biceps | 32 | Incline DB Curl (17) |
+| Triceps | 20 | Tricep Extension (9) |
+| **Core** | **0** | — |
+
+**Core is zero.** It has appeared in generated plans — a plank was prescribed on 6 December
+— and has never once been logged. Triceps sit at a third of shoulders. This is exactly the
+imbalance the request is about, and it was invisible until the groups were counted.
+
+### The metric per group
+
+Not volume — it was removed once already and the objection stands. Per group:
+
+- **The starred lift's working weight**, and when it last moved.
+- **Days since the group was last trained.** Catches neglect, which total sets hides: a
+  group can look well-served on a four-week count and not have been touched in two.
+- **Earned increases in the last four weeks**, as a count.
+
+### Starred lifts
+
+He named four. `exercises.preference` already has an `anchor` value and currently only
+Lateral Raise is set, so the mechanism exists and is simply unused:
+
+| group | starred | sets |
+|---|---|---|
+| Chest | Incline Bench (BB) | 27 |
+| Back | Wide Grip Lat Pulldown | 27 |
+| Legs | Leg Press | 20 |
+| Shoulders | Lateral Raise — *already an anchor* | 31 |
+| Biceps | Incline DB Curl — *proposed* | 17 |
+| Triceps | Tricep Extension (Machine) — *proposed* | 9 |
+| Core | **none possible** | 0 |
+
+Hack squat was offered as an alternative to leg press and is deliberately not starred: it
+is in the not-cleared list for the ankle, so starring it would star a lift he cannot
+currently do. Leg press carries the group until that changes.
+
+The last three rows need his confirmation; the first four are his own list.
+
+### The silhouette — yes, and this is not the thumbnail argument again
+
+I argued against 37 exercise thumbnails yesterday. This is a different call for consistent
+reasons:
+
+- It is **one** hand-authored inline SVG with seven regions, not 37 licensed images.
+- It **carries information**: region tint by days-since-trained makes "nothing for core,
+  thin on triceps" readable at a glance, which is the thing a table of seven numbers does
+  not do.
+- It is the summary view the request actually asks for — the table is the drill-down.
+
+A thumbnail told him what he already knew. The silhouette tells him something he could not
+see.
+
+---
+
+## 5. Why this is the most valuable item: it feeds the coach
+
+The closing point in the request is the real argument — *"which then pushes the focus from
+the coaching and plan."* Right, and the mechanism already exists.
+
+`lib/coach/derive.ts` has `findNeglectedSessions`, which detects sessions skipped wherever
+they land and renders a line into the prompt. **`findNeglectedMuscleGroups` is the same
+shape**: pure, unit-testable, and read by both the dashboard and the plan generator from
+one derivation.
+
+So the balance view is not only a thing to look at. "Core has zero logged sets across four
+weeks despite being prescribed three times" becomes a fact in the context block, and the
+next plan has to answer it. That closes the loop the request is reaching for, and it is the
+reason to build this before the nutrition panels.
+
+---
+
+## Revised build order
+
+1. **Daily weight** on the Lift page, and the weekly trend on the dashboard. One number,
+   one table that already exists, highest value per tap.
+2. **Strength by muscle group** — the derivation, then the table, then the silhouette.
+   Includes `findNeglectedMuscleGroups` feeding the prompt, which is where the leverage is.
+3. **Activity logging**, for the rest-day gap and for the PT days the leg-press rule needs.
+4. **Protein as a three-state tap**, with the grams field behind it.
+5. **Calorie targets shown**, entry optional and never prompted twice.
+
+Three questions became five. That is at the edge of what a dashboard can hold, and if it
+starts reading as a wall, nutrition is what comes off it — the weight trend does most of
+that work on its own.
+
+## Open
+
+- Starred lifts for Biceps, Triceps — proposals above need confirming.
+- Core has no startable lift because nothing has ever been logged. Worth deciding whether
+  the silhouette shows it as "never trained" or as unknown; "never trained" is the truth
+  and the more useful of the two.
