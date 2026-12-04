@@ -415,3 +415,61 @@ once they are wired.
 
 Cost of the mockup step is low and the derivation work is kept either way. The thing being
 bought is the right to change the layout three times for the price of editing HTML.
+
+---
+
+# Addendum 3, 2026-12-04 — the figures
+
+A Shutterstock "muscle groups" search was shared as the reference for the body figures.
+
+**Licensing, stated plainly because it decides the approach.** Stock anatomy art needs a
+licence, and for an application with users that is a per-seat or extended licence rather
+than the standard one. Redrawing a specific stock asset closely enough to avoid buying it
+is also generally a licence violation rather than a clever workaround. So the figures are
+original path data authored in that visual language, and if real illustration is wanted
+later that is a purchase decision with a cost attached, not a build task.
+
+**What changed to match the reference style:**
+
+- **Front and back views.** Each tile is drawn from the side its muscles are actually
+  visible from, which the first pass fudged by putting lats on a front view. Back + Arms is
+  a back view showing traps, lats and the triceps horseshoe; Chest + Shoulders and Legs +
+  Core are front views.
+- **Separated muscle bellies with internal segmentation** rather than single blobs: the
+  rectus abdominis is four stacked segments, quadriceps are three shapes per leg, pectorals
+  fan from the sternum, deltoids are caps over the joint.
+- **Unlit groups are drawn faintly** rather than omitted, so the figure reads as a body
+  with one region highlighted instead of a floating shape.
+
+It remains stylised, and should: the scorecard needs regions that light independently and
+read correctly at 60 px wide. Medical accuracy would cost a great deal and buy nothing at
+that size.
+
+## Two bugs worth recording
+
+**Computed geometry in relative path commands.** The first outline interpolated a computed
+shoulder position into a relative `q` command, so a shoulder at x=78 became a *+78 offset*
+and the torso rendered at x≈132 inside a 100-wide viewBox. Invisible, with no error
+anywhere — SVG does not complain. The outline is absolute coordinates throughout now, and
+a bounding-box check over every path in the generated file is part of verification: 28
+paths, all inside the viewBox.
+
+**Column severity taken from the freshest group.** The tile colour used the *minimum* days
+since trained across its groups, so Legs + Core read as recently trained because legs were,
+while core had never been logged at all — the right colour for the wrong reason. A column
+exists to catch a third of the body being under-served, so its summary has to be its worst
+member. It now reports the stalest group, and names any group never trained.
+
+The result is the finding the whole section was built for, legible in one line each:
+
+| column | sets / 4wk | |
+|---|---|---|
+| Back + Arms | 39 | stalest 14d |
+| Chest + Shoulders | 33 | stalest 12d |
+| **Legs + Core** | **9** | **Core never** |
+
+## Open
+
+The female figure differs from the male only in shoulder and hip width. That is a cheap
+distinction and is flagged in the source as needing review by someone it represents before
+the app has female users.

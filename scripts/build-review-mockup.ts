@@ -216,44 +216,124 @@ const esc = (s: unknown) => String(s).replace(/[&<>]/g, (c) => ENTITIES[c] ?? c)
  * narrows the shoulder line and widens the hip line, and should be reviewed by someone it
  * represents before it ships.
  */
-type Region = "delts" | "pecs" | "lats" | "biceps" | "triceps" | "abs" | "quads";
+/*
+ * The figures, in the style of an anatomy chart: separated muscle bellies with visible
+ * segmentation, and front and back views so each group is drawn on the side it is
+ * actually visible from. The first pass put lats on a front view, which was a fudge.
+ *
+ * Hand-authored rather than licensed stock. Shutterstock-style anatomy art is exactly the
+ * reference, but a stock image needs a licence per seat for an app with users, and the
+ * licence terms generally forbid redrawing an asset to avoid buying it. This is original
+ * path data in that visual language.
+ *
+ * It is stylised, and it should stay stylised: the scorecard needs regions that light
+ * independently and read as the right body part at 60px wide. Medical accuracy would cost
+ * a lot and buy nothing here.
+ */
+type View = "front" | "back";
+type Region =
+  | "delts"
+  | "pecs"
+  | "abs"
+  | "quads"
+  | "traps"
+  | "lats"
+  | "arms"
+  | "glutes"
+  | "hams";
 
-const PATHS: Record<Region, string> = {
+/** Muscle bellies, drawn with internal separation so they read as muscle, not as blocks. */
+const FRONT: Partial<Record<Region, string>> = {
+  // Deltoid caps: rounded, sitting over the shoulder joint.
   delts:
-    "M30 44q-9 1-12 9q-1 6 1 11q6-3 8-10q2-7 5-8z M60 44q9 1 12 9q1 6-1 11q-6-3-8-10q-2-7-5-8z",
+    "M32 45q-10 2-13 12q-1 7 2 12q7-2 10-9q2-8 5-13z" +
+    "M68 45q10 2 13 12q1 7-2 12q-7-2-10-9q-2-8-5-13z",
+  // Pectorals: fan from the sternum out to the armpit, split left and right.
   pecs:
-    "M45 48q-8 0-13 3q-3 7-2 13q6 4 15 4z M45 48q8 0 13 3q3 7 2 13q-6 4-15 4z",
-  lats:
-    "M31 57q-4 8-3 19q4 5 11 7l0-22q-4-2-8-4z M59 57q4 8 3 19q-4 5-11 7l0-22q4-2 8-4z",
-  biceps:
-    "M27 59q-4 9-4 19q3 3 7 2q0-11 3-19q-3-2-6-2z M63 59q4 9 4 19q-3 3-7 2q0-11-3-19q3-2 6-2z",
-  triceps:
-    "M22 61q-4 10-3 20q-4 1-6-2q-1-11 3-19q2-2 6-1z M68 61q4 10 3 20q4 1 6-2q1-11-3-19q-2-2-6-1z",
+    "M49 50q-10 0-16 4q-4 8-3 16q8 5 19 4q1-12 0-24z" +
+    "M51 50q10 0 16 4q4 8 3 16q-8 5-19 4q-1-12 0-24z",
+  // Rectus abdominis: three pairs of segments plus the lower V.
   abs:
-    "M37 85q8 3 16 0l-1 10q-7 2-14 0z M37 98q7 2 14 0l-1 10q-6 2-12 0z M38 111q6 2 12 0l-1 9q-5 2-10 0z",
+    "M43 80q7 2 14 0l0 7q-7 2-14 0z M43 90q7 2 14 0l0 7q-7 2-14 0z" +
+    "M44 100q6 2 12 0l0 7q-6 2-12 0z M45 110q5 2 10 0l-2 9q-3 1-6 0z",
+  // Quadriceps: vastus lateralis, rectus femoris, vastus medialis per leg.
   quads:
-    "M36 124q9 3 18 0l-3 30q-5 2-9 0l-1-16l-2 0l-1 16q-4 2-9 0z",
+    "M39 124q4 2 8 1l-2 28q-3 1-5 0z M48 125q3 1 5 0l0 29q-3 1-5 0z" +
+    "M55 125q4 1 7-1l2 28q-3 2-6 1z" +
+    "M55 124q-4 2-8 1l2 28q3 1 5 0z",
 };
 
-/** The outline, drawn under every tile so an unlit region still reads as part of a body. */
+const BACK: Partial<Record<Region, string>> = {
+  // Trapezius: the diamond from the neck out to the shoulders and down the spine.
+  traps:
+    "M50 38q-13 2-19 9q7 4 12 12q4-6 7-6q3 0 7 6q5-8 12-12q-6-7-19-9z",
+  // Latissimus: broad wings from the armpit tapering into the waist.
+  lats:
+    "M30 56q-3 12 0 24q6 8 18 11q1-16 0-31q-9-1-18-4z" +
+    "M70 56q3 12 0 24q-6 8-18 11q-1-16 0-31q9-1 18-4z",
+  // Triceps: the horseshoe on the back of the upper arm.
+  arms:
+    "M26 58q-6 10-6 22q0 6 3 9q4-1 6-4q-1-13 3-24q-3-3-6-3z" +
+    "M74 58q6 10 6 22q0 6-3 9q-4-1-6-4q1-13-3-24q3-3 6-3z",
+  glutes:
+    "M41 104q-5 4-5 11q0 7 7 8q6 0 7-8q0-7-4-11z" +
+    "M59 104q5 4 5 11q0 7-7 8q-6 0-7-8q0-7 4-11z",
+  hams:
+    "M40 126q5 2 9 1l-2 26q-4 1-6 0z M60 126q-5 2-9 1l2 26q4 1 6 0z",
+};
+
+const BELLY: Record<View, Partial<Record<Region, string>>> = { front: FRONT, back: BACK };
+
+/**
+ * The body outline both views share, as a silhouette with a muscular taper.
+ *
+ * `sex` adjusts two bands only — the shoulder line and the hip line — which is the
+ * difference that reads at this size. It is a stylised distinction and is marked in the
+ * spec as needing review by someone it represents before it ships to other users.
+ */
 function outline(sex: string): string {
-  const w = sex === "female" ? 0.86 : 1; // shoulder line
-  const h = sex === "female" ? 1.1 : 1; // hip line
+  // Absolute coordinates throughout, deliberately. The first version interpolated
+  // computed x values into relative `q` commands, so a shoulder at x=78 became a
+  // +78 offset and the torso rendered at x≈132 in a 100-wide viewBox — invisible,
+  // with no error anywhere. Relative path commands and computed geometry do not mix.
+  const shoulder = sex === "female" ? 25 : 28;
+  const hip = sex === "female" ? 19 : 17;
+  const SL = (50 - shoulder).toFixed(1);
+  const SR = (50 + shoulder).toFixed(1);
+  const HL = (50 - hip).toFixed(1);
+  const HR = (50 + hip).toFixed(1);
+  const n = (v: number) => v.toFixed(1);
+  const sl = 50 - shoulder;
+  const sr = 50 + shoulder;
+
   return `
-    <circle cx="45" cy="26" r="10"/>
-    <path d="M${45 - 14 * w} 44 q${14 * w} -7 ${28 * w} 0 q4 14 1 26 q-4 9-6 22 l${
-      3 * h
-    } 30 q-14 5-${28 * h} 0 l${3 * h} -30 q-2-13-6-22 q-3-12 1-26 z"/>
-    <path d="M${45 - 14 * w} 46 q-7 10-9 24 q-2 12 0 22 q3 2 5 0 q-1-20 6-34 z"/>
-    <path d="M${45 + 14 * w} 46 q7 10 9 24 q2 12 0 22 q-3 2-5 0 q1-20-6-34 z"/>
-    <path d="M${45 - 10 * h} 156 q9 4 ${
-      10 * h
-    } 0 l1 10 q-6 3-12 0 z M${45 + 2 * h} 156 q9 4 10 0 l1 10 q-6 3-12 0 z"/>`;
+    <circle cx="50" cy="18" r="11"/>
+    <path d="M50 29 C57 29 58 33 58 38
+             C68 40 ${SR} 44 ${SR} 53
+             C ${SR} 68 68 80 64 96
+             C 66 104 ${HR} 108 ${HR} 116
+             C ${HR} 124 58 127 52 127
+             L 48 127
+             C 42 127 ${HL} 124 ${HL} 116
+             C ${HL} 108 34 104 36 96
+             C 32 80 ${SL} 68 ${SL} 53
+             C ${SL} 44 32 40 42 38
+             C 42 33 43 29 50 29 Z"/>
+    <path d="M${SL} 53 C ${n(sl - 8)} 64 ${n(sl - 10)} 80 ${n(sl - 7)} 96
+             C ${n(sl - 6)} 101 ${n(sl - 2)} 101 ${n(sl - 1)} 96
+             C ${n(sl - 3)} 80 ${n(sl + 4)} 65 ${n(sl + 6)} 55 Z"/>
+    <path d="M${SR} 53 C ${n(sr + 8)} 64 ${n(sr + 10)} 80 ${n(sr + 7)} 96
+             C ${n(sr + 6)} 101 ${n(sr + 2)} 101 ${n(sr + 1)} 96
+             C ${n(sr + 3)} 80 ${n(sr - 4)} 65 ${n(sr - 6)} 55 Z"/>
+    <path d="M38 126 C40 146 41 162 41 178 L48 178 L49 126 Z"/>
+    <path d="M51 126 L52 178 L59 178 C59 162 60 146 62 126 Z"/>`;
 }
 
 interface Column {
   title: string;
   groups: string[];
+  /** Drawn from the side these muscles are actually visible from. */
+  view: View;
   regions: Region[];
   /** The one lift that represents the column. */
   headline: string;
@@ -263,19 +343,25 @@ const COLUMNS: Column[] = [
   {
     title: "Back + Arms",
     groups: ["Back", "Biceps", "Triceps"],
-    regions: ["lats", "biceps", "triceps"],
+    // Back view: lats are not visible from the front, which the first pass fudged. The
+    // arm region covers both heads here; the group list below splits biceps and triceps
+    // out with their own numbers.
+    view: "back",
+    regions: ["traps", "lats", "arms"],
     headline: "Wide Grip Lat Pulldown",
   },
   {
     title: "Chest + Shoulders",
     groups: ["Chest", "Shoulders"],
+    view: "front",
     regions: ["pecs", "delts"],
     headline: "Incline Bench (BB)",
   },
   {
     title: "Legs + Core",
     groups: ["Legs", "Core"],
-    regions: ["quads", "abs"],
+    view: "front",
+    regions: ["abs", "quads"],
     // "compound leg movement based on the profile": hack squat is on the not-cleared list
     // for the ankle, so leg press carries the column until that changes.
     headline: "Leg Press",
@@ -296,8 +382,16 @@ function columnState(c: Column) {
   return {
     groups: mine,
     sets,
-    // Freshest of the column: a column is being served if any of it is.
-    days: trained.length ? Math.min(...trained) : null,
+    /*
+     * The STALEST group in the column, not the freshest.
+     *
+     * The column exists to catch a third of the body being under-served, so the summary
+     * has to be its worst member. Taking the freshest made Legs + Core read as recent
+     * because legs were trained, while core had never been logged at all — the tile
+     * happened to show the right colour for the wrong reason.
+     */
+    days: trained.length ? Math.max(...trained) : null,
+    anyNeverTrained: mine.some((g) => g.neverTrained),
     neverTrained: mine.every((g) => g.neverTrained),
     untrainedGroups: mine.filter((g) => g.neverTrained).map((g) => g.group),
     headline,
@@ -617,12 +711,20 @@ const html = `<title>Where You Actually Are</title>
     <div class="score">
       ${COLUMNS.map((c) => {
         const st = columnState(c);
-        const colour = statusColour(st.days, st.neverTrained);
+        const colour = statusColour(st.days, st.anyNeverTrained);
         return `<details class="tile">
         <summary>
-          <svg viewBox="0 0 90 172" class="body" role="img" aria-label="${esc(c.title)}">
-            <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1">${outline(SEX)}</g>
-            <g fill="${colour}" opacity=".92">${c.regions.map((r) => `<path d="${PATHS[r]}"/>`).join("")}</g>
+          <svg viewBox="0 0 100 186" class="body" role="img" aria-label="${esc(c.title)}, ${c.view} view">
+            <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1.1">${outline(SEX)}</g>
+            <g fill="var(--line)" opacity=".55">${Object.entries(BELLY[c.view])
+              .filter(([r]) => !c.regions.includes(r as Region))
+              .map(([, d]) => `<path d="${d}"/>`)
+              .join("")}</g>
+            <g fill="${colour}" opacity=".95">${c.regions
+              .map((r) => BELLY[c.view][r])
+              .filter(Boolean)
+              .map((d) => `<path d="${d}"/>`)
+              .join("")}</g>
           </svg>
           <span class="tname">${esc(c.title)}</span>
           <span class="tnum" style="color:${colour}">${
@@ -630,7 +732,11 @@ const html = `<title>Where You Actually Are</title>
           }<span class="tiny"> lb</span></span>
           <span class="tmeta">${esc(c.headline.replace(/ \(.*\)$/, ""))}</span>
           <span class="tmeta">${
-            st.neverTrained ? "never trained" : `${st.sets} sets · ${st.days}d ago`
+            st.neverTrained
+              ? "never trained"
+              : st.anyNeverTrained
+                ? `${st.sets} sets · ${esc(st.untrainedGroups.join(", "))} never`
+                : `${st.sets} sets · stalest ${st.days}d`
           }</span>
           <span class="chev">tap for detail</span>
         </summary>
