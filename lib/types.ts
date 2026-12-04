@@ -48,6 +48,20 @@ export interface ExerciseSession {
   /** As prescribed, e.g. "8", "6-8", "10+". */
   targetReps: string;
   sets: Array<Pick<SetLog, "setNumber" | "weightLbs" | "reps" | "rir">>;
+  /**
+   * False when the user marked the session as not reflecting their current capacity.
+   * Such a session still appears in history; it is skipped when choosing the reference
+   * session for progression, so a deliberate deload cannot become the new working weight.
+   */
+  representative: boolean;
+  /**
+   * Where this exercise fell in the session: 1 is the first thing performed. Derived from
+   * set_logs.logged_at, so it is only meaningful for sessions logged in the app — null
+   * for imported history, where the timestamp is the import time.
+   */
+  position: number | null;
+  /** Median seconds between this exercise's sets, where there were at least two. */
+  restSec: number | null;
 }
 
 export type ProgressionAction =

@@ -41,11 +41,15 @@ function session(
   targetReps = "6-8",
   date = new Date("2026-08-24"),
   exerciseId = shoulderPress.id,
+  representative = true,
 ): ExerciseSession {
   return {
     exerciseId,
     date,
     targetReps,
+    representative,
+    position: null,
+    restSec: null,
     sets: reps.map((r, i) => ({
       setNumber: i + 1,
       weightLbs,
@@ -172,6 +176,9 @@ describe("progressionState — other cases", () => {
         exerciseId: shoulderPress.id,
         date: new Date("2026-08-24"),
         targetReps: "8",
+        representative: true,
+        position: null,
+        restSec: null,
         sets: [
           { setNumber: 1, weightLbs: 45, reps: 8, rir: 1 },
           { setNumber: 2, weightLbs: 45, reps: 8, rir: 1 },
@@ -233,10 +240,57 @@ describe("mostRecentSession", () => {
     const empty: ExerciseSession = {
       exerciseId: shoulderPress.id,
       date: new Date("2026-08-31"),
+      representative: true,
+      position: null,
+      restSec: null,
       targetReps: "6-8",
       sets: [],
     };
     const real = session([8, 8, 8], 45, "6-8", new Date("2026-08-24"));
     expect(mostRecentSession([empty, real], shoulderPress.id)).toBe(real);
+  });
+});
+
+describe("an unrepresentative session is not the reference", () => {
+  /*
+   * This is the 3 December bug. He earned 130 lb on incline bench on 20 November, then
+   * trained at 115 lb on 3 December as a first session back after illness. Progression
+   * read the most recent session unconditionally and reported "stay at 115 until every
+   * set reaches 10" — a deliberate deload became the working weight, costing 15 lb.
+   */
+  const earned = session([8, 8, 8, 8], 125, "8", new Date("2026-11-20"));
+  const deload = session([10, 10, 8], 115, "10", new Date("2026-12-03"), shoulderPress.id, false);
+
+  it("progresses from the last real session, not the deload", () => {
+    const p = progressionState([earned, deload], shoulderPress, noTarget);
+    expect(p.action).toBe("add_weight");
+    // Derived from the fixture rather than hardcoded: this models the incline bench case,
+    // but the fixture is a dumbbell press with a 2.5 lb increment, and writing the real
+    // bench's 130 here asserts the wrong exercise's jump.
+    expect(p.nextWeight).toBe(125 + shoulderPress.incrementLbs);
+  });
+
+  it("would be dragged down to the deload if the flag were ignored", () => {
+    // The counter-test: the same two sessions with the deload marked representative is
+    // the old behaviour, and must still hold at 115. Without this, the test above would
+    // pass for the wrong reason — such as the dates being read in the wrong order.
+    const asNormal = { ...deload, representative: true };
+    const p = progressionState([earned, asNormal], shoulderPress, noTarget);
+    expect(p.action).toBe("add_reps");
+    expect(p.nextWeight).toBe(115);
+  });
+
+  it("falls back to an unrepresentative session when it is the only history", () => {
+    // Prescribing from a light session is wrong; treating a lift with history as though
+    // it had none is worse.
+    const p = progressionState([deload], shoulderPress, noTarget);
+    expect(p.action).toBe("add_reps");
+    expect(p.nextWeight).toBe(115);
+  });
+
+  it("picks the latest representative session, not merely the first one found", () => {
+    const older = session([8, 8, 8, 8], 120, "8", new Date("2026-11-13"));
+    const p = progressionState([older, earned, deload], shoulderPress, noTarget);
+    expect(p.nextWeight).toBe(125 + shoulderPress.incrementLbs);
   });
 });
