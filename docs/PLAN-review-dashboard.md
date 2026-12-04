@@ -324,3 +324,94 @@ that work on its own.
 - Core has no startable lift because nothing has ever been logged. Worth deciding whether
   the silhouette shows it as "never trained" or as unknown; "never trained" is the truth
   and the more useful of the two.
+
+---
+
+# Addendum 2, 2026-12-04 — the bucket design, and build-versus-mock
+
+## Buckets, in the unit the user thinks in
+
+Yes/no was wrong for protein, for the reason given: against a 190 g target, 160 g is still
+a good day and 100 g is not, and one boolean cannot say that. Percentages are also wrong,
+because a button labelled "80%" makes the user work out 80% of 190 while holding a plate.
+
+So: graded buckets, every label in grams or kcal, thresholds derived from the target so
+they work for any user. Built and tested — `lib/nutrition/buckets.ts`.
+
+**Protein — four buttons, target 190 g:**
+
+| button | range |
+|---|---|
+| Hit it | 190 g or more |
+| Solid | 150-189 g |
+| Low | 115-149 g |
+| Missed | under 115 g |
+
+The thresholds are 100 / 80 / 60% of target, chosen so that his own judgement comes out
+right: 160 g lands in Solid, 100 g lands in Missed. That is asserted directly as a test
+rather than left as a coincidence.
+
+**Calories — three buttons, because calories are directional in a way protein is not.**
+More protein is fine; more calories is not. What matters is which side of the target the
+day fell on, so the target sits in the middle with a 200 kcal tolerance:
+
+| day | maintenance | target | under | about right | over |
+|---|---|---|---|---|---|
+| rest | 2450 | 2200 | below 2000 | 2000-2400 | above 2400 |
+| gym | 2750 | 2600 | below 2400 | 2400-2800 | above 2800 |
+| sport | 3100 | 3000 | below 2800 | 2800-3200 | above 3200 |
+
+Three buttons rather than five: this is a daily tap, and a five-way choice on something
+eyeballed is false precision plus an extra decision.
+
+### One rule about storage
+
+**A bucket is stored as a bucket.** The midpoint of a range is never persisted as though it
+were a measurement. "Solid" does not become 170 g in the database, because a weekly average
+built from fabricated midpoints would look precise and be fiction. The dashboard therefore
+reports *"5 of 7 days at Solid or better"* rather than an average intake.
+
+An exact grams/kcal field sits alongside for the days anyone wants to be precise, and only
+that is ever a number. `proteinBucketFor` / `calorieBucketFor` classify a typed figure into
+its bucket so the two surfaces agree.
+
+### Incomplete profiles
+
+`bmrKcal` returns null rather than substituting a population average. A number shown as
+*your* maintenance has to be derived from you; a default dressed up as a personal figure is
+the kind of thing that gets believed.
+
+---
+
+## Build or mock? Split it — the answer differs by half
+
+Asked whether a design for review is cheaper than building it all. **Mostly yes, but not
+uniformly**, and the split is clean:
+
+| | approach | why |
+|---|---|---|
+| **Derivations** | build for real | Only verifiable in code against real data. A mockup would need invented numbers, and invented examples have been markedly less useful here than real ones. These also feed the prompt, so correctness matters more than appearance. |
+| **The dashboard page** | mock first | Layout, panel order, the silhouette and the bucket buttons are subjective and iterate-heavy. Cheap to change in HTML, expensive once wired to five panels, a migration and interactive state. |
+| **The logging taps** | build for real | Small, now fully specified, and carry no layout risk. The buckets above are already built and tested. |
+
+The reason this is not simply "mock everything" is that the valuable half of this work is
+the derivation — `findNeglectedMuscleGroups`, the weight trend, days-since-trained — and
+none of it is throwaway regardless of how the page ends up looking. Mocking it would mean
+writing invented numbers now and the real thing later.
+
+The reason it is not "build everything" is the silhouette and the panel arrangement, which
+are the parts most likely to need two or three passes and the parts where rework costs most
+once they are wired.
+
+### So, concretely
+
+1. Build the derivations, with tests, and print their real output.
+2. Produce **one static HTML mockup** at `docs/design/review.html`, populated from the live
+   database by those derivations — the same approach as `docs/design/screens.html`, which
+   worked because the numbers were real.
+3. Review, iterate on the mockup, then wire the approved version.
+4. Build the weight and bucket logging on the Lift page in parallel with step 2, since
+   neither depends on the dashboard's layout.
+
+Cost of the mockup step is low and the derivation work is kept either way. The thing being
+bought is the right to change the layout three times for the price of editing HTML.
