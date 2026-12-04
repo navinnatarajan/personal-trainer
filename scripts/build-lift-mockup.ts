@@ -135,7 +135,155 @@ const GROUP_COLOUR: Record<string, string> = {
 };
 
 const todaySession = sessions.find((s) => s.date === TODAY) ?? null;
-const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/*
+ * The week strip, over the plan's ACTUAL dates with weekdays derived from each date.
+ *
+ * The first version walked seven days from `starts_on` and labelled them Mon..Sun from a
+ * fixed array, on the assumption that a plan always begins on a Monday. This one does not:
+ * it is the mid-week replan and starts on a Thursday, so the strip cheerfully labelled
+ * 3 December as "Mon" and marked the wrong cell as today. Reading the generated output
+ * caught it; the code looked fine.
+ *
+ * The range is the plan's own, so a partial week shows four cells rather than three blanks.
+ */
+const DOW_FROM_DATE = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const STRIP = (() => {
+  const out: Array<{
+    date: string;
+    dow: string;
+    trains: boolean;
+    done: boolean;
+    isToday: boolean;
+  }> = [];
+  for (
+    let d = new Date(`${plan.starts_on}T00:00:00Z`);
+    d.toISOString().slice(0, 10) <= plan.ends_on;
+    d.setUTCDate(d.getUTCDate() + 1)
+  ) {
+    const date = d.toISOString().slice(0, 10);
+    const s = sessions.find((x) => x.date === date);
+    out.push({
+      date,
+      dow: DOW_FROM_DATE[d.getUTCDay()],
+      trains: Boolean(s && !s.isRest),
+      done: s?.status === "completed",
+      isToday: date === TODAY,
+    });
+  }
+  return out;
+})();
+
+
+/*
+ * Three groups, not one flat list.
+ *
+ * A single list made the reader sort it themselves — and it hid a third case entirely.
+ * "Missed" is a training day already past with nothing logged, which the flat list showed
+ * identically to one still to come. That is the group most worth acting on, and now that
+ * a session records the day it was actually done, acting on it is one tap.
+ *
+ * Up next leads, because this screen's job is getting from the doorway to the first set.
+ * Done is history and sits last.
+ */
+type Session = (typeof sessions)[number];
+
+/** One collapsible day row. Shared by every group so they cannot drift apart. */
+function dayRow(s: Session): string {
+  const missed = s.date < TODAY && s.status !== "completed" && !s.isRest;
+  return `<details class="day">
+    <summary>
+      <span class="when"><b>${esc(s.dow)}</b><span>${esc(s.date.slice(5))}</span></span>
+      <span class="what">
+        <b>${esc(theme(s.name))}</b>
+        <span class="groups">
+          ${
+            s.isRest
+              ? '<span class="gp" style="background:var(--steel)">rest</span>'
+              : Object.entries(s.groups)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(
+                    ([g, n]) =>
+                      `<span class="gp" style="background:${GROUP_COLOUR[g] ?? "var(--line)"}">${esc(g)} ${n}</span>`,
+                  )
+                  .join("")
+          }
+        </span>
+      </span>
+      <span class="dur">
+        ${s.isRest ? "—" : `${s.budget}m`}
+        ${
+          s.status === "completed"
+            ? `<span class="doneflag">done${s.actualMin ? ` ${s.actualMin}m` : ""}</span>`
+            : missed
+              ? '<span class="doneflag" style="color:var(--clay)">not done</span>'
+              : ""
+        }
+      </span>
+    </summary>
+    <div class="body">
+      <p class="why2">${esc(subtitle(s.name) || s.headline)}</p>
+      ${
+        s.isRest
+          ? ""
+          : s.exercises
+              .map(
+                (e) => `<span class="ex">
+        <span class="bar" style="background:${GROUP_COLOUR[e.group] ?? "var(--line)"}"></span>
+        <span>
+          <b>${esc(e.name)}</b>
+          <span class="sub">${e.sets} × ${esc(e.reps)} · rest ${e.rest}s${
+            e.tag ? ` · ${esc(e.tag)}` : ""
+          }</span>
+        </span>
+        <span class="w">${e.weight === null ? "find it" : `${e.weight}`}</span>
+      </span>`,
+              )
+              .join("\n      ")
+      }
+      ${
+        s.isRest
+          ? ""
+          : `<div class="acts">
+        ${
+          s.status === "completed"
+            ? `<a class="act" href="#">See the recap${
+                s.actualDate && s.actualDate !== s.date
+                  ? ` · done ${esc(s.actualDate.slice(5))}`
+                  : ""
+              }</a>`
+            : `<a class="act primary" href="#">Do this today</a>
+               <a class="act" href="#">Open ${esc(s.dow)}</a>`
+        }
+      </div>
+      ${
+        s.status !== "completed"
+          ? `<p class="flag">Starting it today files it under today, not ${esc(
+              s.dow,
+            )} — the prescription stays as written and the session records when you actually did it.</p>`
+          : ""
+      }`
+      }
+    </div>
+  </details>`;
+}
+
+const rest = sessions.filter((s) => s.date !== TODAY);
+const GROUPS = [
+  {
+    label: "Up next",
+    rows: rest.filter((s) => s.date > TODAY && s.status !== "completed"),
+  },
+  {
+    label: "Missed — still doable today",
+    rows: rest.filter((s) => s.date < TODAY && s.status !== "completed" && !s.isRest),
+  },
+  {
+    label: "Done this week",
+    rows: rest.filter((s) => s.status === "completed"),
+  },
+];
+
 
 const html = `<title>Lift</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -250,22 +398,15 @@ const html = `<title>Lift</title>
     coloured pip for a training day, green once it is done, today outlined.
   -->
   <div class="strip">
-    ${DOWS.map((d, i) => {
-      const date = (() => {
-        const base = new Date(`${plan.starts_on}T00:00:00Z`);
-        base.setUTCDate(base.getUTCDate() + i);
-        return base.toISOString().slice(0, 10);
-      })();
-      const s = sessions.find((x) => x.date === date);
-      const isToday = date === TODAY;
-      const trains = s && !s.isRest;
-      return `<span class="d${isToday ? " today" : ""}${trains ? "" : " off"}">
-      <span class="dl">${d}</span>
-      <span class="dd">${date.slice(8)}</span>
-      <span class="pip${s?.status === "completed" ? " done" : ""}"
-            style="${trains ? "" : "background:transparent"}"></span>
-    </span>`;
-    }).join("\n    ")}
+    ${STRIP.map(
+      (c) => `<span class="d${c.isToday ? " today" : ""}${c.trains ? "" : " off"}">
+      <span class="dl">${esc(c.dow)}</span>
+      <span class="dd">${esc(c.date.slice(8))}</span>
+      <span class="pip${c.done ? " done" : ""}"${
+        c.trains ? "" : ' style="background:transparent"'
+      }></span>
+    </span>`,
+    ).join("\n    ")}
   </div>
 
   ${
@@ -297,76 +438,14 @@ const html = `<title>Lift</title>
   </div>`
   }
 
-  <h2>The rest of the week</h2>
-  ${sessions
-    .filter((s) => s.date !== TODAY)
-    .map((s) => {
-      const past = s.date < TODAY;
-      return `<details class="day"${past ? "" : ""}>
-    <summary>
-      <span class="when"><b>${esc(s.dow)}</b><span>${esc(s.date.slice(5))}</span></span>
-      <span class="what">
-        <b>${esc(theme(s.name))}</b>
-        <span class="groups">
-          ${
-            s.isRest
-              ? '<span class="gp" style="background:var(--steel)">rest</span>'
-              : Object.entries(s.groups)
-                  .sort((a, b) => b[1] - a[1])
-                  .map(
-                    ([g, n]) =>
-                      `<span class="gp" style="background:${GROUP_COLOUR[g] ?? "var(--line)"}">${esc(g)} ${n}</span>`,
-                  )
-                  .join("")
-          }
-        </span>
-      </span>
-      <span class="dur">
-        ${s.isRest ? "—" : `${s.budget}m`}
-        ${s.status === "completed" ? `<span class="doneflag">done</span>` : ""}
-      </span>
-    </summary>
-    <div class="body">
-      <p class="why2">${esc(subtitle(s.name) || s.headline)}</p>
-      ${
-        s.isRest
-          ? ""
-          : s.exercises
-              .map(
-                (e) => `<span class="ex">
-        <span class="bar" style="background:${GROUP_COLOUR[e.group] ?? "var(--line)"}"></span>
-        <span>
-          <b>${esc(e.name)}</b>
-          <span class="sub">${e.sets} × ${esc(e.reps)} · rest ${e.rest}s${
-            e.tag ? ` · ${esc(e.tag)}` : ""
-          }</span>
-        </span>
-        <span class="w">${e.weight === null ? "find it" : `${e.weight}`}</span>
-      </span>`,
-              )
-              .join("\n      ")
-      }
-      ${
-        s.isRest
-          ? ""
-          : `<div class="acts">
-        ${
-          s.status === "completed"
-            ? `<a class="act" href="#">See the recap</a>`
-            : `<a class="act primary" href="#">Do this today</a>
-               <a class="act" href="#">Open ${esc(s.dow)}</a>`
-        }
-      </div>
-      ${
-        s.status !== "completed" && s.date !== TODAY
-          ? `<p class="flag">Starting it today files it under today, not ${esc(
-              s.dow,
-            )} — the prescription stays as written and the session records when you actually did it.</p>`
-          : ""
-      }`
-      }
-    </div>
-  </details>`;
+  ${GROUPS.filter((g) => g.rows.length)
+    .map(
+      (g) => `<h2>${esc(g.label)}${
+        g.rows.length > 1 ? ` <span style="color:var(--line)">${g.rows.length}</span>` : ""
+      }</h2>
+  ${g.rows.map(dayRow).join("\n  ")}`,
+    )
+    .join("\n\n  ")}
     })
     .join("\n  ")}
 

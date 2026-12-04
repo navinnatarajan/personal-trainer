@@ -301,3 +301,29 @@ written and the session records when it was actually done.
   Worth regenerating on a Saturday before building it.
 - A session already completed shows "See the recap" rather than a start action, which is
   the fix for finishing a workout and being offered to start it again.
+
+## Review round 1 on the Lift mockup
+
+**Split the week into groups.** A flat "rest of the week" made the reader do the sorting,
+and it hid a third case: a training day already past with nothing logged looked identical
+to one still to come. Three groups now — **Up next**, **Missed — still doable today**, and
+**Done this week** — each hidden when empty.
+
+Up next leads rather than Done, because this screen's job is getting from the doorway to
+the first set; history sits last. The missed group is the one most worth acting on, and now
+that a session records the day it was actually done, acting on it is a single tap.
+
+### A bug reading the output caught, that reading the code did not
+
+The week strip walked seven days from `starts_on` and labelled them Mon to Sun from a fixed
+array, assuming a plan always begins on a Monday. This plan does not — it is the mid-week
+replan and starts on a Thursday — so the strip labelled 3 December as "Mon" and outlined
+the wrong cell as today. Every weekday on the screen was wrong by three days.
+
+Weekdays are now derived from each date, and the strip spans the plan's own range, so a
+partial week shows four cells rather than seven with three blanks. Verified by checking
+each label against the real calendar weekday: Thu 03, Fri 04, Sat 05, Sun 06, today Fri 04.
+
+This is the second mockup bug of the same shape — fabricated structure that looked
+plausible — and both times the generated file caught what the source did not. It is the
+argument for generating mockups from real data rather than writing them.
