@@ -6,8 +6,11 @@ import {
   planWindow,
   serviceClient,
   startGeneration,
+  toPlanChanges,
   type GenerationStatus,
 } from "@/lib/coach/run-generation";
+import { applyPlanOverlay, type PlanSession } from "@/lib/coach/plan-overlay";
+import type { ExerciseOption } from "@/app/session/[date]/actions";
 
 /**
  * Server Actions for the plan screen.
@@ -165,6 +168,30 @@ export async function commitPlan(weekPlanId: string): Promise<ActionResult> {
     return { ok: false, error: "That plan has no sessions to commit." };
   }
 
+  /*
+   * The user's amendments, folded in with the SAME overlay the screen uses.
+   *
+   * This is the whole reason applyPlanOverlay is a shared pure function. If display and
+   * commit each computed the amended plan their own way, they would eventually disagree,
+   * and the failure mode is the worst kind: the user approves one week and the app commits
+   * a different one.
+   */
+  const { data: edits, error: editError } = await db
+    .from("plan_exercise_changes")
+    .select(
+      "session_date, change, sort_order, target_weight, target_reps, rest_sec, sets, " +
+        "coaching_note, " +
+        "exercises!plan_exercise_changes_exercise_id_fkey(name), " +
+        "replaces:exercises!plan_exercise_changes_replaces_exercise_id_fkey(name)",
+    )
+    .eq("week_plan_id", plan.id)
+    .eq("user_id", user.id);
+  if (editError) return { ok: false, error: editError.message };
+
+  const sessions = edits?.length
+    ? applyPlanOverlay(raw.sessions as unknown as PlanSession[], toPlanChanges(edits))
+    : (raw.sessions as unknown as PlanSession[]);
+
   // Exercise names in the plan are database keys. Resolve them all up front so a single
   // unknown name fails before anything is written, rather than committing half a week.
   const { data: library, error: libError } = await db
@@ -174,7 +201,7 @@ export async function commitPlan(weekPlanId: string): Promise<ActionResult> {
   if (libError) return { ok: false, error: libError.message };
 
   const byName = new Map((library ?? []).map((e) => [e.name, e]));
-  const unknown = raw.sessions
+  const unknown = sessions
     .flatMap((s) => s.exercises.map((e) => e.name))
     .filter((n) => !byName.has(n));
   if (unknown.length) {
@@ -184,7 +211,7 @@ export async function commitPlan(weekPlanId: string): Promise<ActionResult> {
     };
   }
 
-  for (const [i, session] of raw.sessions.entries()) {
+  for (const [i, session] of sessions.entries()) {
     const { data: created, error: sessionError } = await db
       .from("planned_sessions")
       .insert({
@@ -374,4 +401,97 @@ export async function rebuildInfo(): Promise<RebuildInfo | null> {
       profile?.updated_at && new Date(profile.updated_at) > new Date(active.created_at),
     ),
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * Editing a draft plan during review
+ *
+ * Draft only, enforced in the database functions. A committed plan has
+ * planned_exercises rows the logger and progression read directly, and in-session swap
+ * already handles changing one's mind after the week starts — a second overlay over those
+ * rows would be two sources of truth for the same question.
+ * ------------------------------------------------------------------ */
+
+export async function addPlanExercise(args: {
+  weekPlanId: string;
+  sessionDate: string;
+  option: ExerciseOption;
+  sets: number;
+}): Promise<ActionResult> {
+  return callPlanRpc("add_plan_exercise", {
+    p_week_plan_id: args.weekPlanId,
+    p_session_date: args.sessionDate,
+    p_exercise_id: args.option.exerciseId,
+    p_target_weight: args.option.suggestedWeight,
+    p_target_reps: args.option.suggestedReps,
+    p_rest_sec: restFor(args.option.movementType),
+    p_coaching_note: args.option.note || null,
+    p_sets: args.sets,
+    p_replaces: null,
+    p_sort_order: null,
+  });
+}
+
+export async function removePlanExercise(args: {
+  weekPlanId: string;
+  sessionDate: string;
+  exerciseId: string;
+}): Promise<ActionResult> {
+  return callPlanRpc("remove_plan_exercise", {
+    p_week_plan_id: args.weekPlanId,
+    p_session_date: args.sessionDate,
+    p_exercise_id: args.exerciseId,
+  });
+}
+
+export async function swapPlanExercise(args: {
+  weekPlanId: string;
+  sessionDate: string;
+  outExerciseId: string;
+  option: ExerciseOption;
+  sets: number;
+  restSec: number;
+}): Promise<ActionResult> {
+  return callPlanRpc("swap_plan_exercise", {
+    p_week_plan_id: args.weekPlanId,
+    p_session_date: args.sessionDate,
+    p_out: args.outExerciseId,
+    p_in: args.option.exerciseId,
+    p_target_weight: args.option.suggestedWeight,
+    p_target_reps: args.option.suggestedReps,
+    // The slot's rest is inherited: where a lift sits in the session decides how long the
+    // rest should be more than which lift it is.
+    p_rest_sec: args.restSec,
+    p_coaching_note: args.option.note || null,
+    p_sets: args.sets,
+    p_sort_order: null,
+  });
+}
+
+/** Rest for an exercise the plan never prescribed, by how systemic it is. */
+function restFor(movementType: string): number {
+  if (movementType === "compound") return 105;
+  if (movementType === "core") return 45;
+  return 60;
+}
+
+async function callPlanRpc(
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<ActionResult> {
+  const user = await getUser();
+  if (!user) return { ok: false, error: "You are not signed in." };
+
+  // The user's own client, so the functions' auth.uid() checks apply.
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(fn, args);
+  if (!error) return { ok: true };
+
+  if (/can no longer be edited/i.test(error.message)) {
+    return { ok: false, error: "This plan is already committed, so it cannot be edited here." };
+  }
+  if (/swap an exercise for itself/i.test(error.message)) {
+    return { ok: false, error: "That is already the exercise in this slot." };
+  }
+  return { ok: false, error: error.message };
 }

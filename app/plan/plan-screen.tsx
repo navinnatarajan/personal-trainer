@@ -6,6 +6,9 @@ import { commitPlan, discardDraft, planStatus, requestPlan } from "./actions";
 import type { GenerationStatus } from "@/lib/coach/run-generation";
 import type { RebuildInfo } from "./actions";
 import { SessionCard, type SessionSummary } from "@/components/session-card";
+import { ExercisePicker } from "@/app/session/[date]/exercise-picker";
+import { exerciseOptions, type ExerciseOption } from "@/app/session/[date]/actions";
+import { addPlanExercise, swapPlanExercise } from "./actions";
 
 const DOW_LABEL: Record<number, string> = {
   1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday",
@@ -145,6 +148,7 @@ export function PlanScreen({
             onCommit={commit}
             onRegenerate={(correction) => discard(true, correction)}
             pending={pending}
+            onEdited={poll}
           />
         )}
       </div>
@@ -313,15 +317,80 @@ function Review({
   onCommit,
   onRegenerate,
   pending,
+  onEdited,
 }: {
   status: GenerationStatus;
   onCommit: () => void;
   onRegenerate: (correction?: string) => void;
   pending: boolean;
+  /** Refetches the plan after an edit; the overlay is applied server-side. */
+  onEdited: () => Promise<unknown>;
 }) {
   const [asking, setAsking] = useState(false);
   const [correction, setCorrection] = useState("");
+  const [editing, startEdit] = useTransition();
+  const [editError, setEditError] = useState<string | null>(null);
+  const [picker, setPicker] = useState<
+    { mode: "add"; date: string } | { mode: "swap"; date: string; exerciseName: string } | null
+  >(null);
+  const [options, setOptions] = useState<ExerciseOption[] | null>(null);
+  const [loadingOptions, setLoadingOptions] = useState(false);
   const plan = status.plan!;
+
+  function openPicker(next: NonNullable<typeof picker>) {
+    setEditError(null);
+    setPicker(next);
+    if (options === null && !loadingOptions) {
+      setLoadingOptions(true);
+      void exerciseOptions()
+        .then(setOptions)
+        .catch(() => setEditError("Could not read your exercise history. Try again."))
+        .finally(() => setLoadingOptions(false));
+    }
+  }
+
+  function pick(option: ExerciseOption) {
+    if (!picker) return;
+    const current = picker;
+    const session = plan.sessions.find((x) => x.date === current.date);
+    setPicker(null);
+    startEdit(async () => {
+      let res;
+      if (current.mode === "add") {
+        res = await addPlanExercise({
+          weekPlanId: status.weekPlanId,
+          sessionDate: current.date,
+          option,
+          sets: 3,
+        });
+      } else {
+        // The plan names exercises, the database keys them by id, so the outgoing lift's
+        // id is resolved from the library the picker already loaded rather than threading
+        // ids through raw_plan.
+        const out = (options ?? []).find((o) => o.name === current.exerciseName);
+        if (!out) {
+          setEditError(
+            `${current.exerciseName} is not in your exercise library any more, so it cannot be swapped.`,
+          );
+          return;
+        }
+        const old = session?.exercises.find((e) => e.name === current.exerciseName);
+        res = await swapPlanExercise({
+          weekPlanId: status.weekPlanId,
+          sessionDate: current.date,
+          outExerciseId: out.exerciseId,
+          option,
+          sets: old?.sets ?? 3,
+          restSec: old?.rest_sec ?? 60,
+        });
+      }
+      if (!res.ok) {
+        setEditError(res.error ?? "That did not work. Try again.");
+        return;
+      }
+      await onEdited();
+    });
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -364,7 +433,16 @@ function Review({
       {/* First day open, rest collapsed: reviewing four full sessions at once is a wall
           on a phone, and a wall gets scrolled past rather than read. */}
       {plan.sessions.map((s, i) => (
-        <SessionCard key={`${s.dow}-${s.date}`} session={toSummary(s)} defaultOpen={i === 0} />
+        <SessionCard
+          key={`${s.dow}-${s.date}`}
+          session={toSummary(s)}
+          defaultOpen={i === 0}
+          onSwapExercise={(exerciseName) =>
+            openPicker({ mode: "swap", date: s.date, exerciseName })
+          }
+          onAddExercise={() => openPicker({ mode: "add", date: s.date })}
+          busy={editing || pending}
+        />
       ))}
 
       {asking ? (
@@ -425,10 +503,47 @@ function Review({
             Discard and rebuild
           </button>
           <p className="text-center text-[11.5px] leading-relaxed text-steel">
-            Once you start the week it is locked — changes after that are mid-week
-            adjustments, not a new plan.
+            Swap or add anything before you start. Once the week is live, changes happen in
+            the session itself.
           </p>
         </div>
+      )}
+
+      {editError && (
+        <div role="alert" className="rounded-[12px] border border-alert/40 bg-alert-soft px-4 py-3">
+          <p className="text-[13px] leading-relaxed text-alert">{editError}</p>
+        </div>
+      )}
+
+      {picker && (
+        <ExercisePicker
+          title={picker.mode === "add" ? "Add to this day" : "Swap this exercise"}
+          subtitle={
+            picker.mode === "swap"
+              ? `Replacing ${picker.exerciseName}`
+              : "Weights and reps come from your own history"
+          }
+          options={options ?? []}
+          // On a swap the outgoing lift stays pickable: choosing it back is a no-op that
+          // the database function rejects with a readable message.
+          excludeIds={
+            new Set(
+              (options ?? [])
+                .filter((o) => {
+                  const session = plan.sessions.find((x) => x.date === picker.date);
+                  const inSession = session?.exercises.some((e) => e.name === o.name) ?? false;
+                  return (
+                    inSession &&
+                    (picker.mode === "add" || o.name !== picker.exerciseName)
+                  );
+                })
+                .map((o) => o.exerciseId),
+            )
+          }
+          loading={loadingOptions && options === null}
+          onPick={pick}
+          onCancel={() => setPicker(null)}
+        />
       )}
     </div>
   );

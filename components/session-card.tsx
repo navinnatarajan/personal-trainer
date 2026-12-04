@@ -20,6 +20,8 @@ export interface SessionExercise {
   supersetGroup: string | null;
   tag: string | null;
   coachingNote: string;
+  /** True for an exercise the user swapped or added during review. */
+  edited?: boolean;
 }
 
 export interface SessionSummary {
@@ -45,11 +47,23 @@ export function SessionCard({
   session,
   defaultOpen = false,
   accent = "line",
+  onSwapExercise,
+  onAddExercise,
+  busy = false,
 }: {
   session: SessionSummary;
   defaultOpen?: boolean;
   /** Today's session is worth marking out from the rest of the week. */
   accent?: "line" | "sage";
+  /**
+   * Editing hooks. Both undefined on the Lift screen and on a committed plan, which is
+   * what keeps the controls off screens where they would not work: a committed plan is
+   * rejected by the database function, so offering the button there would only produce an
+   * error the user did not need to see.
+   */
+  onSwapExercise?: (exerciseName: string) => void;
+  onAddExercise?: () => void;
+  busy?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
 
@@ -112,6 +126,11 @@ export function SessionCard({
                         {ex.tag}
                       </span>
                     )}
+                    {ex.edited && (
+                      <span className="ml-2 font-mono text-[10px] uppercase tracking-[0.1em] text-sage">
+                        yours
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 font-mono text-[13px] font-semibold tabular-nums text-bone">
                     {ex.targetWeight === null ? (
@@ -128,8 +147,29 @@ export function SessionCard({
                 {ex.coachingNote && (
                   <p className="text-[12px] leading-relaxed text-muted">{ex.coachingNote}</p>
                 )}
+                {onSwapExercise && (
+                  <button
+                    type="button"
+                    onClick={() => onSwapExercise(ex.name)}
+                    disabled={busy}
+                    className="mt-0.5 self-start rounded-[8px] border border-line px-2.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-muted active:border-sage active:text-sage disabled:opacity-50"
+                  >
+                    Swap
+                  </button>
+                )}
               </div>
             ))}
+
+            {onAddExercise && (
+              <button
+                type="button"
+                onClick={onAddExercise}
+                disabled={busy}
+                className="mt-2 rounded-[12px] border border-dashed border-line px-3 py-3 text-center font-mono text-[11px] uppercase tracking-[0.12em] text-muted active:border-sage active:text-sage disabled:opacity-50"
+              >
+                + Add an exercise to this day
+              </button>
+            )}
           </div>
         </div>
       )}

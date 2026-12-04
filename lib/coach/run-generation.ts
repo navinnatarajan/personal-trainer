@@ -17,6 +17,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { assembleCoachContext, todayInTimezone } from "./assemble";
+import { applyPlanOverlay, type PlanChange, type PlanSession } from "./plan-overlay";
 import { generateWeekPlan } from "./generate-plan";
 import type { WeekPlan } from "./generate-plan";
 
@@ -259,6 +260,42 @@ export async function getGenerationStatus(
   if (error) throw error;
   if (!data) return null;
 
+  /*
+   * Draft-plan amendments, folded in before the plan is handed to the screen.
+   *
+   * Applied here rather than in the component so that there is exactly one answer to
+   * "what does this plan say": the same overlay runs at commit time, and if display and
+   * commit computed it separately they would eventually disagree — the user would approve
+   * one week and get another.
+   */
+  let plan = (data.raw_plan ?? null) as WeekPlan | null;
+  if (plan?.sessions?.length && data.status === "draft") {
+    const { data: edits, error: editError } = await db
+      .from("plan_exercise_changes")
+      .select(
+        "session_date, change, sort_order, target_weight, target_reps, rest_sec, sets, " +
+          "coaching_note, " +
+          "exercises!plan_exercise_changes_exercise_id_fkey(name), " +
+          "replaces:exercises!plan_exercise_changes_replaces_exercise_id_fkey(name)",
+      )
+      .eq("week_plan_id", data.id)
+      .eq("user_id", userId);
+    // Thrown, not swallowed. A silently dropped overlay shows the user the model's plan
+    // while the committed plan would carry their edits — which is how the session logger
+    // bug let a real workout be logged against swapped-away exercises.
+    if (editError) throw editError;
+
+    if (edits?.length) {
+      plan = {
+        ...plan,
+        sessions: applyPlanOverlay(
+          plan.sessions as unknown as PlanSession[],
+          toPlanChanges(edits),
+        ),
+      } as WeekPlan;
+    }
+  }
+
   const started = data.generation_started_at
     ? new Date(data.generation_started_at).getTime()
     : null;
@@ -267,7 +304,7 @@ export async function getGenerationStatus(
     weekPlanId: data.id,
     status: data.status,
     elapsedSec: started ? Math.max(0, Math.round((now.getTime() - started) / 1000)) : null,
-    plan: (data.raw_plan ?? null) as WeekPlan | null,
+    plan,
     source: data.generation_source ?? null,
     error: data.generation_error ?? null,
     warnings: (data.warnings ?? []) as string[],
@@ -364,3 +401,38 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     ),
   ]);
 }
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Maps `plan_exercise_changes` rows into the overlay's input shape.
+ *
+ * Exported because commitPlan needs exactly the same translation, and two copies of it is
+ * how display and commit drift apart.
+ *
+ * The embeds are named: plan_exercise_changes has two foreign keys to exercises, so a bare
+ * `exercises(...)` is rejected with PGRST201 — the same mistake that made in-session swaps
+ * appear to do nothing.
+ */
+export function toPlanChanges(rows: ReadonlyArray<any>): PlanChange[] {
+  return rows.flatMap((r) => {
+    const name = r.exercises?.name as string | undefined;
+    // A row whose exercise has been deleted from the library cannot be applied, and
+    // guessing would put a nameless entry in a plan.
+    if (!name) return [];
+    return [
+      {
+        sessionDate: r.session_date as string,
+        exerciseName: name,
+        change: r.change as "added" | "removed",
+        replacesName: (r.replaces?.name as string | undefined) ?? null,
+        targetWeight: r.target_weight === null ? null : Number(r.target_weight),
+        targetReps: r.target_reps ?? null,
+        restSec: r.rest_sec ?? null,
+        sets: r.sets ?? null,
+        coachingNote: r.coaching_note ?? null,
+        sortOrder: r.sort_order ?? null,
+      },
+    ];
+  });
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
