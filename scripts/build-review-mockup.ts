@@ -224,126 +224,20 @@ const esc = (s: unknown) => String(s).replace(/[&<>]/g, (c) => ENTITIES[c] ?? c)
  * independently and read as the right body part at 60px wide. Medical accuracy would cost
  * a lot and buy nothing here.
  */
-type View = "front" | "back";
-type Region =
-  | "traps" | "delts" | "pecs" | "biceps" | "forearm" | "abs" | "obliques"
-  | "quads" | "calves" | "lats" | "triceps" | "glutes" | "hams";
-
 /*
- * ONE figure pair at a readable size, not three thumbnails.
+ * The anatomical figures are parked, not deleted — see the git history for the paths.
  *
- * Two earlier passes drew a small figure per scorecard tile and both read as cartoons.
- * The cause was size rather than draughtsmanship: at 60 px wide there is no room for the
- * separation between muscle bellies that makes an anatomy chart read as anatomy, so
- * everything collapses into blobs with a big head. Giving the drawing the full card width
- * and ~150 px of height is what buys the detail. The scorecard underneath is text.
+ * Three passes at hand-authored SVG anatomy and all three read as cartoons. The third
+ * identified the real cause (60 px tiles cannot hold the separation between muscle
+ * bellies that makes a chart read as anatomy) and gave the drawing a full-width pair,
+ * which helped and still was not professional. Dropped for now to keep moving, with the
+ * options recorded in PLAN-review-dashboard.md: licence real artwork, find an openly
+ * licensed muscle map, or do without.
  *
- * Proportions are set to roughly 8 heads tall (a 34 px head on a 300 px figure), which is
- * the standard figure-drawing ratio and the main reason the earlier versions looked
- * childlike — their heads were about a fifth of the body height. Bellies are filled with no stroke and separated by the
- * background showing through, which is how these charts are drawn; striation lines are
- * added on the larger groups.
+ * Doing without costs little, which is the honest reason this was easy to drop: the
+ * imbalance is entirely legible from the numbers — 39 sets, 33 sets, 9 sets with core
+ * never trained — and the figure only made it quicker to see.
  */
-/** Muscle bellies. Absolute coordinates, viewBox 0 0 120 300. */
-const FRONT: Partial<Record<Region, string>> = {
-  traps:
-    "M60 50 C70 51 78 56 84 62 C76 64 68 66 60 66 C52 66 44 64 36 62 C42 56 50 51 60 50 Z",
-  delts:
-    "M34 64 C26 68 20 78 19 90 C18 98 20 104 24 107 C30 100 33 88 37 76 Z" +
-    "M86 64 C94 68 100 78 101 90 C102 98 100 104 96 107 C90 100 87 88 83 76 Z",
-  pecs:
-    "M58 70 C48 70 40 73 34 78 C33 88 36 97 42 102 C48 105 54 106 58 105 Z" +
-    "M62 70 C72 70 80 73 86 78 C87 88 84 97 78 102 C72 105 66 106 62 105 Z",
-  biceps:
-    "M28 110 C24 120 23 132 25 142 C29 145 34 144 36 141 C35 130 36 119 38 110 Z" +
-    "M92 110 C96 120 97 132 95 142 C91 145 86 144 84 141 C85 130 84 119 82 110 Z",
-  forearm:
-    "M26 148 C23 160 23 174 26 186 C30 188 34 187 35 184 C34 172 34 160 36 148 Z" +
-    "M94 148 C97 160 97 174 94 186 C90 188 86 187 85 184 C86 172 86 160 84 148 Z",
-  abs:
-    "M54 110 L58 110 L58 122 L54 122 Z M62 110 L66 110 L66 122 L62 122 Z" +
-    "M54 126 L58 126 L58 138 L54 138 Z M62 126 L66 126 L66 138 L62 138 Z" +
-    "M54 142 L58 142 L58 153 L55 153 Z M62 142 L66 142 L65 153 L62 153 Z" +
-    "M55 157 L59 157 L60 168 L57 168 Z M61 157 L65 157 L63 168 L60 168 Z",
-  obliques:
-    "M44 112 C40 124 41 140 46 152 C49 150 51 146 51 142 C48 132 47 122 48 112 Z" +
-    "M76 112 C80 124 79 140 74 152 C71 150 69 146 69 142 C72 132 73 122 72 112 Z",
-  quads:
-    "M44 186 C40 202 40 220 44 236 C48 238 52 237 53 233 C52 216 53 200 55 186 Z" +
-    "M57 188 L62 188 C63 206 63 222 62 236 L57 236 Z" +
-    "M65 186 C67 200 68 216 67 233 C68 237 72 238 76 236 C80 220 80 202 76 186 Z",
-  calves:
-    "M46 244 C43 256 44 268 48 276 C51 275 53 272 53 268 C51 260 50 252 51 244 Z" +
-    "M74 244 C77 256 76 268 72 276 C69 275 67 272 67 268 C69 260 70 252 69 244 Z",
-};
-
-const BACK: Partial<Record<Region, string>> = {
-  traps:
-    "M60 48 C72 50 80 56 86 63 C78 70 70 78 64 92 C62 86 61 82 60 80 C59 82 58 86 56 92 C50 78 42 70 34 63 C40 56 48 50 60 48 Z",
-  delts:
-    "M32 66 C24 70 19 80 18 92 C17 100 19 106 23 109 C29 102 32 90 36 78 Z" +
-    "M88 66 C96 70 101 80 102 92 C103 100 101 106 97 109 C91 102 88 90 84 78 Z",
-  lats:
-    "M38 84 C32 98 31 118 36 136 C42 148 50 155 58 158 C59 134 59 108 58 88 C51 88 44 86 38 84 Z" +
-    "M82 84 C88 98 89 118 84 136 C78 148 70 155 62 158 C61 134 61 108 62 88 C69 88 76 86 82 84 Z",
-  triceps:
-    "M28 108 C23 120 22 134 24 146 C28 149 33 148 35 145 C34 132 35 120 37 108 Z" +
-    "M92 108 C97 120 98 134 96 146 C92 149 87 148 85 145 C86 132 85 120 83 108 Z",
-  forearm:
-    "M25 150 C22 162 22 176 25 188 C29 190 33 189 34 186 C33 174 33 162 35 150 Z" +
-    "M95 150 C98 162 98 176 95 188 C91 190 87 189 86 186 C87 174 87 162 85 150 Z",
-  glutes:
-    "M58 162 C48 163 41 170 40 181 C39 192 46 199 55 198 C60 196 61 188 60 180 Z" +
-    "M62 162 C72 163 79 170 80 181 C81 192 74 199 65 198 C60 196 59 188 60 180 Z",
-  hams:
-    "M44 202 C41 218 42 232 46 244 C50 246 54 245 55 241 C53 226 54 212 56 202 Z" +
-    "M76 202 C79 218 78 232 74 244 C70 246 66 245 65 241 C67 226 66 212 64 202 Z",
-  calves:
-    "M45 250 C42 262 43 276 48 284 C52 283 54 279 54 275 C51 266 50 258 51 250 Z" +
-    "M75 250 C78 262 77 276 72 284 C68 283 66 279 66 275 C69 266 70 258 69 250 Z",
-};
-
-const BELLY: Record<View, Partial<Record<Region, string>>> = { front: FRONT, back: BACK };
-
-/** Which muscle groups each tracked group owns, per view. */
-const GROUP_REGIONS: Record<string, Partial<Record<View, Region[]>>> = {
-  Back: { back: ["lats", "traps"] },
-  Biceps: { front: ["biceps"] },
-  Triceps: { back: ["triceps"] },
-  Chest: { front: ["pecs"] },
-  Shoulders: { front: ["delts"], back: ["delts"] },
-  Core: { front: ["abs", "obliques"] },
-  Legs: { front: ["quads", "calves"], back: ["hams", "glutes", "calves"] },
-};
-
-/**
- * The body contour, drawn once per view.
- *
- * A single light stroke with a dark fill, so the muscle bellies read against it rather
- * than being outlined themselves. `sex` moves the shoulder and hip bands only.
- */
-function contour(sex: string): string {
-  const sh = sex === "female" ? 0.9 : 1;
-  const hp = sex === "female" ? 1.12 : 1;
-  const x = (v: number, f: number) => (60 + (v - 60) * f).toFixed(1);
-  const SL = x(18, sh);
-  const SR = x(102, sh);
-  const HL = x(38, hp);
-  const HR = x(82, hp);
-  return `
-    <ellipse cx="60" cy="24" rx="13" ry="17"/>
-    <path d="M54 40 L66 40 L66 50
-             C78 52 ${SR} 60 ${SR} 86
-             C ${SR} 104 98 120 94 150
-             C 92 172 90 180 ${HR} 184
-             C ${HR} 196 84 200 80 206
-             C 76 230 74 258 72 286 L62 286 L61 200 L59 200 L58 286 L48 286
-             C 46 258 44 230 40 206
-             C 36 200 ${HL} 196 ${HL} 184
-             C 30 180 28 172 26 150
-             C 22 120 ${SL} 104 ${SL} 86
-             C ${SL} 60 42 52 54 50 Z"/>`;
-}
 
 interface Column {
   title: string;
@@ -374,6 +268,13 @@ const COLUMNS: Column[] = [
 
 const byGroup = new Map(groups.map((g) => [g.group, g]));
 
+/** Severity rank, so the panel that opens by default is the one that needs attention. */
+function severity(c: Column): number {
+  const st = columnState(c);
+  if (st.anyNeverTrained) return 1000;
+  return st.days ?? 0;
+}
+
 function columnState(c: Column) {
   const mine = c.groups.map((g) => byGroup.get(g)).filter((g) => g !== undefined);
   const sets = mine.reduce((a, g) => a + g.setsInWindow, 0);
@@ -402,46 +303,6 @@ function columnState(c: Column) {
   };
 }
 
-/**
- * Both views, with every muscle belly coloured by the status of the group that owns it.
- *
- * Regions belonging to no tracked group are drawn in the contour colour rather than left
- * out, so the figure stays a body instead of a scatter of lit parts.
- */
-function figurePair(sex: string): string {
-  const colourOf: Partial<Record<View, Partial<Record<Region, string>>>> = {};
-  for (const [groupName, views] of Object.entries(GROUP_REGIONS)) {
-    const g = byGroup.get(groupName);
-    if (!g) continue;
-    const colour = statusColour(g.daysSinceTrained, g.neverTrained);
-    for (const [view, regions] of Object.entries(views) as Array<[View, Region[]]>) {
-      colourOf[view] = colourOf[view] ?? {};
-      for (const r of regions) colourOf[view]![r] = colour;
-    }
-  }
-
-  return (["front", "back"] as View[])
-    .map(
-      (view) => `<svg viewBox="0 0 120 300" class="fig" role="img"
-          aria-label="${view} view, muscle groups coloured by days since trained">
-          <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1" stroke-linejoin="round">
-            ${contour(sex)}
-          </g>
-          <g stroke="none">
-            ${Object.entries(BELLY[view])
-              .map(
-                ([r, d]) =>
-                  `<path d="${d}" fill="${colourOf[view]?.[r as Region] ?? "var(--line)"}"
-                     opacity="${colourOf[view]?.[r as Region] ? ".95" : ".5"}"/>`,
-              )
-              .join("\n            ")}
-          </g>
-          <text x="60" y="298" class="figlab" text-anchor="middle">${view}</text>
-        </svg>`,
-    )
-    .join("\n        ");
-}
-
 function statusColour(days: number | null, never: boolean): string {
   if (never) return "var(--alert)";
   if (days === null) return "var(--line)";
@@ -454,7 +315,10 @@ function statusColour(days: number | null, never: boolean): string {
 const sinceLabel = (g: { neverTrained: boolean; daysSinceTrained: number | null }) =>
   g.neverTrained ? "never trained" : `${g.daysSinceTrained}d ago`;
 
-const SEX = (profile?.sex as string | null) ?? "male";
+const worstColumn = COLUMNS.reduce(
+  (best, c, i) => (severity(c) > severity(COLUMNS[best]) ? i : best),
+  0,
+);
 
 /* ------------------------------------------------------------- consistency plot */
 const maxWeek = Math.max(1, ...weekRows.map((w) => w.logged + w.attendance));
@@ -642,28 +506,33 @@ const html = `<title>Where You Actually Are</title>
   .sub{color:var(--muted);font-size:12.5px}
   .tiny{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
 
-  /* ---- body scorecard: three columns, each expanding into its muscle groups ---- */
-  .score{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
-  .tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-  .tile summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;
-                gap:1px;padding:10px 7px 9px;text-align:center}
-  .tile summary::-webkit-details-marker{display:none}
-  .tile[open]{border-color:var(--sage);grid-column:1/-1}
-  .tile[open] summary{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;text-align:left;gap:10px}
-  /* one figure pair, given room: the detail that reads as anatomy needs the space */
-  .figs{display:flex;justify-content:center;gap:4px}
-  .fig{width:50%;max-width:150px;height:auto;display:block}
-  .figlab{font-family:var(--mono);font-size:9px;fill:var(--steel);
-          letter-spacing:.14em;text-transform:uppercase}
+  /* ---- body scorecard: three tiles in a fixed row, one panel below ---- */
+  .score{position:relative}
+  .gsel{position:absolute;opacity:0;pointer-events:none}
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;
+        padding:10px 8px 9px;display:flex;flex-direction:column;align-items:center;gap:1px;
+        text-align:center;cursor:pointer}
+  /* Selected tile, by which radio is checked. The tiles themselves never move. */
+  .gsel:nth-of-type(1):checked ~ .tiles .tile:nth-child(1),
+  .gsel:nth-of-type(2):checked ~ .tiles .tile:nth-child(2),
+  .gsel:nth-of-type(3):checked ~ .tiles .tile:nth-child(3){
+    border-color:var(--sage);background:var(--surface-2)}
+  .gsel:focus-visible ~ .tiles .tile{outline:none}
+  .gsel:nth-of-type(1):focus-visible ~ .tiles .tile:nth-child(1),
+  .gsel:nth-of-type(2):focus-visible ~ .tiles .tile:nth-child(2),
+  .gsel:nth-of-type(3):focus-visible ~ .tiles .tile:nth-child(3){
+    outline:2px solid var(--sage);outline-offset:2px}
+  .panels{margin-top:7px}
+  .panel{display:none;flex-direction:column;gap:6px;
+         background:var(--surface);border:1px solid var(--sage);border-radius:14px;padding:10px}
+  .gsel:nth-of-type(1):checked ~ .panels .p0,
+  .gsel:nth-of-type(2):checked ~ .panels .p1,
+  .gsel:nth-of-type(3):checked ~ .panels .p2{display:flex}
   .swatch{width:100%;height:4px;border-radius:2px;display:block}
-  .tile[open] .swatch{width:30px}
   .tname{font-size:12px;font-weight:600;line-height:1.2;margin-top:5px}
   .tnum{font-family:var(--mono);font-size:19px;font-variant-numeric:tabular-nums;line-height:1}
   .tmeta{font-family:var(--mono);font-size:9.5px;color:var(--steel);line-height:1.35}
-  .chev{font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;
-        color:var(--steel);margin-top:3px;opacity:.75}
-  .tile[open] .chev{display:none}
-  .tbody{border-top:1px solid var(--line);padding:9px;display:flex;flex-direction:column;gap:6px}
   .grow{display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;
         background:var(--surface-2);border-radius:10px;padding:8px 10px}
   .dot{width:8px;height:8px;border-radius:50%}
@@ -719,7 +588,7 @@ const html = `<title>Where You Actually Are</title>
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
   .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
   .legend span{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
-  @media (max-width:360px){ .score,.kpis{grid-template-columns:1fr 1fr} }
+  @media (max-width:360px){ .tiles,.kpis{grid-template-columns:1fr 1fr} }
 </style>
 
 <div class="note">
@@ -750,18 +619,31 @@ const html = `<title>Where You Actually Are</title>
   <section>
     <span class="snum">01</span>
     <h2>Am I getting stronger — everywhere?</h2>
-    <div class="card" style="padding:10px 14px 4px">
-      <div class="figs">
-        ${figurePair(SEX)}
-      </div>
-    </div>
+    <!--
+      Tiles in a fixed row, panels in a sibling area below, driven by radio inputs.
 
+      A details element was the obvious choice and is wrong here: its open panel lives
+      inside the element, so opening one pushes everything after it down, and with the
+      tile spanning the full row the other two tiles move as well. Radios let the panel
+      area be a sibling of the row, so the tiles never move and the space below swaps
+      content in place. Still no JavaScript.
+
+      One is open by default — the column in the worst state — so the panel area always
+      has content and nothing can jump on first interaction.
+    -->
     <div class="score" style="margin-top:7px">
-      ${COLUMNS.map((c) => {
-        const st = columnState(c);
-        const colour = statusColour(st.days, st.anyNeverTrained);
-        return `<details class="tile">
-        <summary>
+      ${COLUMNS.map(
+        (_c, i) =>
+          `<input type="radio" name="bodycol" id="bc${i}" class="gsel"${
+            i === worstColumn ? " checked" : ""
+          }>`,
+      ).join("\n      ")}
+
+      <div class="tiles">
+        ${COLUMNS.map((c, i) => {
+          const st = columnState(c);
+          const colour = statusColour(st.days, st.anyNeverTrained);
+          return `<label for="bc${i}" class="tile" tabindex="0">
           <span class="swatch" style="background:${colour}"></span>
           <span class="tname">${esc(c.title)}</span>
           <span class="tnum" style="color:${colour}">${
@@ -775,23 +657,42 @@ const html = `<title>Where You Actually Are</title>
                 ? `${st.sets} sets · ${esc(st.untrainedGroups.join(", "))} never`
                 : `${st.sets} sets · stalest ${st.days}d`
           }</span>
-          <span class="chev">tap for detail</span>
-        </summary>
-        <div class="tbody">
+        </label>`;
+        }).join("\n        ")}
+      </div>
+
+      <div class="panels">
+        ${COLUMNS.map((c, i) => {
+          const st = columnState(c);
+          return `<div class="panel p${i}">
           ${st.groups
-            .map(
-              (g) => `<div class="grow">
-            <span class="dot" style="background:${statusColour(g.daysSinceTrained, g.neverTrained)}"></span>
-            <span><b>${esc(g.group)}</b><span class="gmeta">${esc(sinceLabel(g))} · ${g.setsInWindow} sets / 4wk${g.stalled.length ? " · stalled" : ""}</span></span>
-            <span class="gw">${
-              g.starred ? `${g.starred.workingWeight ?? "—"}<span class="gmeta">${esc(g.starred.name.replace(/ \(.*\)$/, ""))}</span>` : '<span class="gmeta">no starred lift</span>'
-            }</span>
-          </div>`,
-            )
+            .map((g) => {
+              const sc = statusColour(g.daysSinceTrained, g.neverTrained);
+              const stl = g.starred;
+              return `<div class="grow">
+            <span class="dot" style="background:${sc}"></span>
+            <span>
+              <b>${esc(g.group)}</b>
+              <span class="gmeta">${esc(sinceLabel(g))} · ${g.setsInWindow} sets / 4wk${
+                g.stalled.length ? " · stalled" : ""
+              }</span>
+            </span>
+            <span class="gw">
+              ${stl ? `${stl.workingWeight ?? "find it"}${stl.workingWeight ? " lb" : ""}` : "—"}
+              <span class="gmeta">${
+                stl
+                  ? `${esc(stl.name.replace(/ \(.*\)$/, ""))} · ${
+                      stl.lastMoved ? `moved ${esc(stl.lastMoved.slice(5))}` : "never moved"
+                    }`
+                  : "no starred lift"
+              }</span>
+            </span>
+          </div>`;
+            })
             .join("\n          ")}
-        </div>
-      </details>`;
-      }).join("\n      ")}
+        </div>`;
+        }).join("\n        ")}
+      </div>
     </div>
 
     <div class="legend" style="justify-content:center">
@@ -802,26 +703,6 @@ const html = `<title>Where You Actually Are</title>
     </div>
 
     ${neglected.map((l) => `<p class="flag">${esc(l)}</p>`).join("\n    ")}
-
-  <!-- ---- starred lifts, inside the strength section ---- -->
-    <p class="tiny" style="margin-top:18px">The starred lifts</p>
-    <div class="card" style="margin-top:6px">
-      <table>
-        <tr><th>Lift</th><th class="n">Next</th><th class="n">Last moved</th></tr>
-        ${groups
-          .flatMap((g) => (g.starred ? [{ g, st: g.starred }] : []))
-          .map(
-            ({ g, st }) => `<tr>
-          <td>${esc(st.name)}<br><span class="gmeta">${esc(g.group)}</span></td>
-          <td class="n">${st.workingWeight ?? "find it"}${st.workingWeight ? " lb" : ""}</td>
-          <td class="n"${
-            st.lastMoved && st.lastMoved < "2026-10-01" ? ' style="color:var(--clay)"' : ""
-          }>${st.lastMoved ? esc(st.lastMoved.slice(5)) : "never"}</td>
-        </tr>`,
-          )
-          .join("\n        ")}
-      </table>
-    </div>
   </section>
 
   <!-- ============ 2. CONSISTENCY ============ -->

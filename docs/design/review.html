@@ -30,28 +30,33 @@
   .sub{color:var(--muted);font-size:12.5px}
   .tiny{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
 
-  /* ---- body scorecard: three columns, each expanding into its muscle groups ---- */
-  .score{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
-  .tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-  .tile summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;
-                gap:1px;padding:10px 7px 9px;text-align:center}
-  .tile summary::-webkit-details-marker{display:none}
-  .tile[open]{border-color:var(--sage);grid-column:1/-1}
-  .tile[open] summary{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;text-align:left;gap:10px}
-  /* one figure pair, given room: the detail that reads as anatomy needs the space */
-  .figs{display:flex;justify-content:center;gap:4px}
-  .fig{width:50%;max-width:150px;height:auto;display:block}
-  .figlab{font-family:var(--mono);font-size:9px;fill:var(--steel);
-          letter-spacing:.14em;text-transform:uppercase}
+  /* ---- body scorecard: three tiles in a fixed row, one panel below ---- */
+  .score{position:relative}
+  .gsel{position:absolute;opacity:0;pointer-events:none}
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;
+        padding:10px 8px 9px;display:flex;flex-direction:column;align-items:center;gap:1px;
+        text-align:center;cursor:pointer}
+  /* Selected tile, by which radio is checked. The tiles themselves never move. */
+  .gsel:nth-of-type(1):checked ~ .tiles .tile:nth-child(1),
+  .gsel:nth-of-type(2):checked ~ .tiles .tile:nth-child(2),
+  .gsel:nth-of-type(3):checked ~ .tiles .tile:nth-child(3){
+    border-color:var(--sage);background:var(--surface-2)}
+  .gsel:focus-visible ~ .tiles .tile{outline:none}
+  .gsel:nth-of-type(1):focus-visible ~ .tiles .tile:nth-child(1),
+  .gsel:nth-of-type(2):focus-visible ~ .tiles .tile:nth-child(2),
+  .gsel:nth-of-type(3):focus-visible ~ .tiles .tile:nth-child(3){
+    outline:2px solid var(--sage);outline-offset:2px}
+  .panels{margin-top:7px}
+  .panel{display:none;flex-direction:column;gap:6px;
+         background:var(--surface);border:1px solid var(--sage);border-radius:14px;padding:10px}
+  .gsel:nth-of-type(1):checked ~ .panels .p0,
+  .gsel:nth-of-type(2):checked ~ .panels .p1,
+  .gsel:nth-of-type(3):checked ~ .panels .p2{display:flex}
   .swatch{width:100%;height:4px;border-radius:2px;display:block}
-  .tile[open] .swatch{width:30px}
   .tname{font-size:12px;font-weight:600;line-height:1.2;margin-top:5px}
   .tnum{font-family:var(--mono);font-size:19px;font-variant-numeric:tabular-nums;line-height:1}
   .tmeta{font-family:var(--mono);font-size:9.5px;color:var(--steel);line-height:1.35}
-  .chev{font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;
-        color:var(--steel);margin-top:3px;opacity:.75}
-  .tile[open] .chev{display:none}
-  .tbody{border-top:1px solid var(--line);padding:9px;display:flex;flex-direction:column;gap:6px}
   .grow{display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;
         background:var(--surface-2);border-radius:10px;padding:8px 10px}
   .dot{width:8px;height:8px;border-radius:50%}
@@ -107,7 +112,7 @@
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
   .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
   .legend span{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
-  @media (max-width:360px){ .score,.kpis{grid-template-columns:1fr 1fr} }
+  @media (max-width:360px){ .tiles,.kpis{grid-template-columns:1fr 1fr} }
 </style>
 
 <div class="note">
@@ -144,159 +149,132 @@
   <section>
     <span class="snum">01</span>
     <h2>Am I getting stronger — everywhere?</h2>
-    <div class="card" style="padding:10px 14px 4px">
-      <div class="figs">
-        <svg viewBox="0 0 120 300" class="fig" role="img"
-          aria-label="front view, muscle groups coloured by days since trained">
-          <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1" stroke-linejoin="round">
-            
-    <ellipse cx="60" cy="24" rx="13" ry="17"/>
-    <path d="M54 40 L66 40 L66 50
-             C78 52 102.0 60 102.0 86
-             C 102.0 104 98 120 94 150
-             C 92 172 90 180 82.0 184
-             C 82.0 196 84 200 80 206
-             C 76 230 74 258 72 286 L62 286 L61 200 L59 200 L58 286 L48 286
-             C 46 258 44 230 40 206
-             C 36 200 38.0 196 38.0 184
-             C 30 180 28 172 26 150
-             C 22 120 18.0 104 18.0 86
-             C 18.0 60 42 52 54 50 Z"/>
-          </g>
-          <g stroke="none">
-            <path d="M60 50 C70 51 78 56 84 62 C76 64 68 66 60 66 C52 66 44 64 36 62 C42 56 50 51 60 50 Z" fill="var(--line)"
-                     opacity=".5"/>
-            <path d="M34 64 C26 68 20 78 19 90 C18 98 20 104 24 107 C30 100 33 88 37 76 ZM86 64 C94 68 100 78 101 90 C102 98 100 104 96 107 C90 100 87 88 83 76 Z" fill="var(--clay)"
-                     opacity=".95"/>
-            <path d="M58 70 C48 70 40 73 34 78 C33 88 36 97 42 102 C48 105 54 106 58 105 ZM62 70 C72 70 80 73 86 78 C87 88 84 97 78 102 C72 105 66 106 62 105 Z" fill="var(--moss)"
-                     opacity=".95"/>
-            <path d="M28 110 C24 120 23 132 25 142 C29 145 34 144 36 141 C35 130 36 119 38 110 ZM92 110 C96 120 97 132 95 142 C91 145 86 144 84 141 C85 130 84 119 82 110 Z" fill="var(--moss)"
-                     opacity=".95"/>
-            <path d="M26 148 C23 160 23 174 26 186 C30 188 34 187 35 184 C34 172 34 160 36 148 ZM94 148 C97 160 97 174 94 186 C90 188 86 187 85 184 C86 172 86 160 84 148 Z" fill="var(--line)"
-                     opacity=".5"/>
-            <path d="M54 110 L58 110 L58 122 L54 122 Z M62 110 L66 110 L66 122 L62 122 ZM54 126 L58 126 L58 138 L54 138 Z M62 126 L66 126 L66 138 L62 138 ZM54 142 L58 142 L58 153 L55 153 Z M62 142 L66 142 L65 153 L62 153 ZM55 157 L59 157 L60 168 L57 168 Z M61 157 L65 157 L63 168 L60 168 Z" fill="var(--alert)"
-                     opacity=".95"/>
-            <path d="M44 112 C40 124 41 140 46 152 C49 150 51 146 51 142 C48 132 47 122 48 112 ZM76 112 C80 124 79 140 74 152 C71 150 69 146 69 142 C72 132 73 122 72 112 Z" fill="var(--alert)"
-                     opacity=".95"/>
-            <path d="M44 186 C40 202 40 220 44 236 C48 238 52 237 53 233 C52 216 53 200 55 186 ZM57 188 L62 188 C63 206 63 222 62 236 L57 236 ZM65 186 C67 200 68 216 67 233 C68 237 72 238 76 236 C80 220 80 202 76 186 Z" fill="var(--alert)"
-                     opacity=".95"/>
-            <path d="M46 244 C43 256 44 268 48 276 C51 275 53 272 53 268 C51 260 50 252 51 244 ZM74 244 C77 256 76 268 72 276 C69 275 67 272 67 268 C69 260 70 252 69 244 Z" fill="var(--alert)"
-                     opacity=".95"/>
-          </g>
-          <text x="60" y="298" class="figlab" text-anchor="middle">front</text>
-        </svg>
-        <svg viewBox="0 0 120 300" class="fig" role="img"
-          aria-label="back view, muscle groups coloured by days since trained">
-          <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1" stroke-linejoin="round">
-            
-    <ellipse cx="60" cy="24" rx="13" ry="17"/>
-    <path d="M54 40 L66 40 L66 50
-             C78 52 102.0 60 102.0 86
-             C 102.0 104 98 120 94 150
-             C 92 172 90 180 82.0 184
-             C 82.0 196 84 200 80 206
-             C 76 230 74 258 72 286 L62 286 L61 200 L59 200 L58 286 L48 286
-             C 46 258 44 230 40 206
-             C 36 200 38.0 196 38.0 184
-             C 30 180 28 172 26 150
-             C 22 120 18.0 104 18.0 86
-             C 18.0 60 42 52 54 50 Z"/>
-          </g>
-          <g stroke="none">
-            <path d="M60 48 C72 50 80 56 86 63 C78 70 70 78 64 92 C62 86 61 82 60 80 C59 82 58 86 56 92 C50 78 42 70 34 63 C40 56 48 50 60 48 Z" fill="var(--clay)"
-                     opacity=".95"/>
-            <path d="M32 66 C24 70 19 80 18 92 C17 100 19 106 23 109 C29 102 32 90 36 78 ZM88 66 C96 70 101 80 102 92 C103 100 101 106 97 109 C91 102 88 90 84 78 Z" fill="var(--clay)"
-                     opacity=".95"/>
-            <path d="M38 84 C32 98 31 118 36 136 C42 148 50 155 58 158 C59 134 59 108 58 88 C51 88 44 86 38 84 ZM82 84 C88 98 89 118 84 136 C78 148 70 155 62 158 C61 134 61 108 62 88 C69 88 76 86 82 84 Z" fill="var(--clay)"
-                     opacity=".95"/>
-            <path d="M28 108 C23 120 22 134 24 146 C28 149 33 148 35 145 C34 132 35 120 37 108 ZM92 108 C97 120 98 134 96 146 C92 149 87 148 85 145 C86 132 85 120 83 108 Z" fill="var(--clay)"
-                     opacity=".95"/>
-            <path d="M25 150 C22 162 22 176 25 188 C29 190 33 189 34 186 C33 174 33 162 35 150 ZM95 150 C98 162 98 176 95 188 C91 190 87 189 86 186 C87 174 87 162 85 150 Z" fill="var(--line)"
-                     opacity=".5"/>
-            <path d="M58 162 C48 163 41 170 40 181 C39 192 46 199 55 198 C60 196 61 188 60 180 ZM62 162 C72 163 79 170 80 181 C81 192 74 199 65 198 C60 196 59 188 60 180 Z" fill="var(--alert)"
-                     opacity=".95"/>
-            <path d="M44 202 C41 218 42 232 46 244 C50 246 54 245 55 241 C53 226 54 212 56 202 ZM76 202 C79 218 78 232 74 244 C70 246 66 245 65 241 C67 226 66 212 64 202 Z" fill="var(--alert)"
-                     opacity=".95"/>
-            <path d="M45 250 C42 262 43 276 48 284 C52 283 54 279 54 275 C51 266 50 258 51 250 ZM75 250 C78 262 77 276 72 284 C68 283 66 279 66 275 C69 266 70 258 69 250 Z" fill="var(--alert)"
-                     opacity=".95"/>
-          </g>
-          <text x="60" y="298" class="figlab" text-anchor="middle">back</text>
-        </svg>
-      </div>
-    </div>
+    <!--
+      Tiles in a fixed row, panels in a sibling area below, driven by radio inputs.
 
+      A details element was the obvious choice and is wrong here: its open panel lives
+      inside the element, so opening one pushes everything after it down, and with the
+      tile spanning the full row the other two tiles move as well. Radios let the panel
+      area be a sibling of the row, so the tiles never move and the space below swaps
+      content in place. Still no JavaScript.
+
+      One is open by default — the column in the worst state — so the panel area always
+      has content and nothing can jump on first interaction.
+    -->
     <div class="score" style="margin-top:7px">
-      <details class="tile">
-        <summary>
+      <input type="radio" name="bodycol" id="bc0" class="gsel">
+      <input type="radio" name="bodycol" id="bc1" class="gsel">
+      <input type="radio" name="bodycol" id="bc2" class="gsel" checked>
+
+      <div class="tiles">
+        <label for="bc0" class="tile" tabindex="0">
           <span class="swatch" style="background:var(--clay)"></span>
           <span class="tname">Back + Arms</span>
           <span class="tnum" style="color:var(--clay)">140<span class="tiny"> lb</span></span>
           <span class="tmeta">Wide Grip Lat Pulldown</span>
           <span class="tmeta">39 sets · stalest 14d</span>
-          <span class="chev">tap for detail</span>
-        </summary>
-        <div class="tbody">
-          <div class="grow">
-            <span class="dot" style="background:var(--clay)"></span>
-            <span><b>Back</b><span class="gmeta">12d ago · 14 sets / 4wk</span></span>
-            <span class="gw">140<span class="gmeta">Wide Grip Lat Pulldown</span></span>
-          </div>
-          <div class="grow">
-            <span class="dot" style="background:var(--moss)"></span>
-            <span><b>Biceps</b><span class="gmeta">1d ago · 15 sets / 4wk</span></span>
-            <span class="gw">22.5<span class="gmeta">Incline DB Curl</span></span>
-          </div>
-          <div class="grow">
-            <span class="dot" style="background:var(--clay)"></span>
-            <span><b>Triceps</b><span class="gmeta">14d ago · 10 sets / 4wk</span></span>
-            <span class="gw">72.5<span class="gmeta">Tricep Extension</span></span>
-          </div>
-        </div>
-      </details>
-      <details class="tile">
-        <summary>
+        </label>
+        <label for="bc1" class="tile" tabindex="0">
           <span class="swatch" style="background:var(--clay)"></span>
           <span class="tname">Chest + Shoulders</span>
           <span class="tnum" style="color:var(--clay)">130<span class="tiny"> lb</span></span>
           <span class="tmeta">Incline Bench</span>
           <span class="tmeta">33 sets · stalest 12d</span>
-          <span class="chev">tap for detail</span>
-        </summary>
-        <div class="tbody">
-          <div class="grow">
-            <span class="dot" style="background:var(--moss)"></span>
-            <span><b>Chest</b><span class="gmeta">1d ago · 21 sets / 4wk</span></span>
-            <span class="gw">130<span class="gmeta">Incline Bench</span></span>
-          </div>
-          <div class="grow">
-            <span class="dot" style="background:var(--clay)"></span>
-            <span><b>Shoulders</b><span class="gmeta">12d ago · 12 sets / 4wk</span></span>
-            <span class="gw">22.5<span class="gmeta">Lateral Raise</span></span>
-          </div>
-        </div>
-      </details>
-      <details class="tile">
-        <summary>
+        </label>
+        <label for="bc2" class="tile" tabindex="0">
           <span class="swatch" style="background:var(--alert)"></span>
           <span class="tname">Legs + Core</span>
           <span class="tnum" style="color:var(--alert)">275<span class="tiny"> lb</span></span>
           <span class="tmeta">Leg Press</span>
           <span class="tmeta">9 sets · Core never</span>
-          <span class="chev">tap for detail</span>
-        </summary>
-        <div class="tbody">
+        </label>
+      </div>
+
+      <div class="panels">
+        <div class="panel p0">
           <div class="grow">
-            <span class="dot" style="background:var(--alert)"></span>
-            <span><b>Legs</b><span class="gmeta">15d ago · 9 sets / 4wk</span></span>
-            <span class="gw">275<span class="gmeta">Leg Press</span></span>
+            <span class="dot" style="background:var(--clay)"></span>
+            <span>
+              <b>Back</b>
+              <span class="gmeta">12d ago · 14 sets / 4wk</span>
+            </span>
+            <span class="gw">
+              140 lb
+              <span class="gmeta">Wide Grip Lat Pulldown · moved 11-18</span>
+            </span>
           </div>
           <div class="grow">
-            <span class="dot" style="background:var(--alert)"></span>
-            <span><b>Core</b><span class="gmeta">never trained · 0 sets / 4wk</span></span>
-            <span class="gw"><span class="gmeta">no starred lift</span></span>
+            <span class="dot" style="background:var(--moss)"></span>
+            <span>
+              <b>Biceps</b>
+              <span class="gmeta">1d ago · 15 sets / 4wk</span>
+            </span>
+            <span class="gw">
+              22.5 lb
+              <span class="gmeta">Incline DB Curl · moved 11-22</span>
+            </span>
+          </div>
+          <div class="grow">
+            <span class="dot" style="background:var(--clay)"></span>
+            <span>
+              <b>Triceps</b>
+              <span class="gmeta">14d ago · 10 sets / 4wk</span>
+            </span>
+            <span class="gw">
+              72.5 lb
+              <span class="gmeta">Tricep Extension · moved 11-20</span>
+            </span>
           </div>
         </div>
-      </details>
+        <div class="panel p1">
+          <div class="grow">
+            <span class="dot" style="background:var(--moss)"></span>
+            <span>
+              <b>Chest</b>
+              <span class="gmeta">1d ago · 21 sets / 4wk</span>
+            </span>
+            <span class="gw">
+              130 lb
+              <span class="gmeta">Incline Bench · moved 12-03</span>
+            </span>
+          </div>
+          <div class="grow">
+            <span class="dot" style="background:var(--clay)"></span>
+            <span>
+              <b>Shoulders</b>
+              <span class="gmeta">12d ago · 12 sets / 4wk</span>
+            </span>
+            <span class="gw">
+              22.5 lb
+              <span class="gmeta">Lateral Raise · moved 08-25</span>
+            </span>
+          </div>
+        </div>
+        <div class="panel p2">
+          <div class="grow">
+            <span class="dot" style="background:var(--alert)"></span>
+            <span>
+              <b>Legs</b>
+              <span class="gmeta">15d ago · 9 sets / 4wk</span>
+            </span>
+            <span class="gw">
+              275 lb
+              <span class="gmeta">Leg Press · moved 11-19</span>
+            </span>
+          </div>
+          <div class="grow">
+            <span class="dot" style="background:var(--alert)"></span>
+            <span>
+              <b>Core</b>
+              <span class="gmeta">never trained · 0 sets / 4wk</span>
+            </span>
+            <span class="gw">
+              —
+              <span class="gmeta">no starred lift</span>
+            </span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="legend" style="justify-content:center">
@@ -307,44 +285,6 @@
     </div>
 
     <p class="flag">Core has never been logged, despite being prescribed 2 times. Programming it again as-is will not change that — make it shorter, or put it before the work that is getting done.</p>
-
-  <!-- ---- starred lifts, inside the strength section ---- -->
-    <p class="tiny" style="margin-top:18px">The starred lifts</p>
-    <div class="card" style="margin-top:6px">
-      <table>
-        <tr><th>Lift</th><th class="n">Next</th><th class="n">Last moved</th></tr>
-        <tr>
-          <td>Wide Grip Lat Pulldown<br><span class="gmeta">Back</span></td>
-          <td class="n">140 lb</td>
-          <td class="n">11-18</td>
-        </tr>
-        <tr>
-          <td>Incline DB Curl<br><span class="gmeta">Biceps</span></td>
-          <td class="n">22.5 lb</td>
-          <td class="n">11-22</td>
-        </tr>
-        <tr>
-          <td>Incline Bench (BB)<br><span class="gmeta">Chest</span></td>
-          <td class="n">130 lb</td>
-          <td class="n">12-03</td>
-        </tr>
-        <tr>
-          <td>Leg Press<br><span class="gmeta">Legs</span></td>
-          <td class="n">275 lb</td>
-          <td class="n">11-19</td>
-        </tr>
-        <tr>
-          <td>Lateral Raise<br><span class="gmeta">Shoulders</span></td>
-          <td class="n">22.5 lb</td>
-          <td class="n" style="color:var(--clay)">08-25</td>
-        </tr>
-        <tr>
-          <td>Tricep Extension (Machine)<br><span class="gmeta">Triceps</span></td>
-          <td class="n">72.5 lb</td>
-          <td class="n">11-20</td>
-        </tr>
-      </table>
-    </div>
   </section>
 
   <!-- ============ 2. CONSISTENCY ============ -->

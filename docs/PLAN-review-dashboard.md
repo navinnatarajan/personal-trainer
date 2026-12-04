@@ -499,3 +499,54 @@ already tested; only its consumer moves.
 This is a general principle worth keeping for the rest of the build: **Lift writes, Review
 reads.** A control that creates data does not belong on a page whose job is to interpret
 it. The dead CSS for the buttons was removed in the same pass rather than left behind.
+
+---
+
+# Addendum 5, 2026-12-04 — figures parked, scorecard folded
+
+**The anatomical figures are dropped for now, by decision, to keep moving.** Three passes
+at hand-authored SVG anatomy all read as cartoons. The third diagnosed the real cause —
+a 60 px tile cannot hold the separation between muscle bellies that makes a chart read as
+anatomy — and gave the drawing a full-width front-and-back pair, which helped and still was
+not professional.
+
+Dropping it costs little, which is why it was easy to park: the imbalance is entirely
+legible from the numbers (39 sets, 33, 9 with core never trained) and the figure only made
+it faster to see. The options if it comes back, in the order I would try them:
+
+1. **Licence real artwork** and embed it. Cleanest result, costs money, needs an extended
+   or per-seat licence for an app with users.
+2. **Find an openly licensed muscle map** (CC or MIT) and verify its terms before use.
+   Free, uncertain whether a good one exists.
+3. **Do without**, which is where it now sits.
+
+The paths are in git history rather than deleted.
+
+## Two review points, both taken
+
+**The starred-lifts section was redundant** once the group cards expand — it was the same
+data one level up. Each group row inside a panel now carries its starred lift, the next
+weight, and when the weight last moved, and the separate table is gone. One click to the
+detail, one section less to scroll. It also puts the best finding where it belongs: the
+Shoulders row reads *"Lateral Raise · moved 08-25"* next to 12 days since trained.
+
+**One panel open at a time, and the tiles must not move.** A `details` element cannot do
+this: its panel lives inside the element, so opening one pushes everything after it down,
+and with the open tile spanning the full row the other two tiles move as well.
+
+So the tiles are a fixed row of labels, the panels are a sibling container below, and three
+hidden radio inputs drive which panel shows — the classic CSS tab pattern, no JavaScript,
+keyboard accessible, with a visible focus ring. The tiles never move and the area below
+swaps content in place.
+
+One is checked by default: **the column in the worst state**, computed rather than hardcoded
+to the first. That means the panel area always has content, so nothing can jump on first
+interaction, and the thing needing attention is what you see first. Today that is Legs +
+Core.
+
+## A bug worth recording
+
+The HTML comment explaining the radio pattern contained the word `details` wrapped in
+backticks — inside a backtick template literal, which terminated the template and produced
+two syntax errors twelve lines later with no obvious connection to the cause. Prose inside
+a template literal cannot use backticks for code formatting.
