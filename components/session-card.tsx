@@ -23,8 +23,14 @@ export interface SessionExercise {
 }
 
 export interface SessionSummary {
-  /** planned_sessions.id — needed to match the session row that records what was done. */
-  id: string;
+  /**
+   * planned_sessions.id, for matching the session row that records what was done.
+   *
+   * Optional because a draft plan is rendered straight from `raw_plan` and has no
+   * planned_sessions rows until it is committed — there is no id to supply, and inventing
+   * one would create a key that matches nothing.
+   */
+  id?: string;
   dow: string;
   date: string;
   sessionName: string;

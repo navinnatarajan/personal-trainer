@@ -468,9 +468,21 @@ function medianRestSec(sets: Array<{ logged_at: string | null }>): number | null
   const mid = Math.floor(gaps.length / 2);
   const median =
     gaps.length % 2 === 1 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
-  // Zero means every set shares one timestamp, which is imported history rather than a
-  // real rest of no seconds.
-  return median > 0 ? Math.round(median) : null;
+  /*
+   * Implausibly short gaps are not rests.
+   *
+   * Zero means every set shares one timestamp, which is imported history. But a few
+   * seconds is equally not a rest: it means the rows were written in a batch — a
+   * back-filled session, a correction, a mis-tap — and reporting "rested about 1s" to the
+   * coach as fact is worse than reporting nothing. Caught when three lateral raise sets
+   * were back-filled on 4 Dec and the prompt duly announced a one-second rest.
+   *
+   * Ten seconds is the floor: nobody racks a weight, writes it down and starts again
+   * inside that, so anything under it is an artefact of how the row was created rather
+   * than a measurement of training.
+   */
+  const MIN_PLAUSIBLE_REST_SEC = 10;
+  return median >= MIN_PLAUSIBLE_REST_SEC ? Math.round(median) : null;
 }
 
 function inferTargetReps(sets: Array<{ reps: number | null }>): string {

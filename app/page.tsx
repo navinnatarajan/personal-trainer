@@ -109,7 +109,10 @@ export default async function HomePage() {
     .from("sessions")
     .select("planned_session_id, status, active_ms")
     .eq("user_id", user.id)
-    .in("planned_session_id", all.map((s) => s.id));
+    .in(
+      "planned_session_id",
+      all.flatMap((s) => (s.id ? [s.id] : [])),
+    );
   if (doneError) {
     throw new Error(`Could not load your sessions: ${doneError.message}. Reload and try again.`);
   }
@@ -119,7 +122,7 @@ export default async function HomePage() {
       { status: r.status as string, activeMs: r.active_ms === null ? null : Number(r.active_ms) },
     ]),
   );
-  const todayState = todaySession ? stateOf.get(todaySession.id) ?? null : null;
+  const todayState = todaySession?.id ? stateOf.get(todaySession.id) ?? null : null;
   const todayDone = todayState?.status === "completed";
   const todayRunning = todayState?.status === "active" || todayState?.status === "paused";
 
