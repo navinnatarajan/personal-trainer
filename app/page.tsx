@@ -96,6 +96,33 @@ export default async function HomePage() {
   const todaySession = all.find((s) => s.date === today) ?? null;
   const upcoming = all.filter((s) => s.date > today);
 
+  /*
+   * What has actually been done against this plan.
+   *
+   * The page previously never read the sessions table, so it offered "Start session"
+   * whether or not the session had been finished — and after a real workout it invited
+   * the user to start the thing they had just completed, which reads as the app not having
+   * noticed. The prescription alone cannot answer "have I done this"; only the session row
+   * can.
+   */
+  const { data: doneRows, error: doneError } = await supabase
+    .from("sessions")
+    .select("planned_session_id, status, active_ms")
+    .eq("user_id", user.id)
+    .in("planned_session_id", all.map((s) => s.id));
+  if (doneError) {
+    throw new Error(`Could not load your sessions: ${doneError.message}. Reload and try again.`);
+  }
+  const stateOf = new Map(
+    (doneRows ?? []).map((r) => [
+      r.planned_session_id as string,
+      { status: r.status as string, activeMs: r.active_ms === null ? null : Number(r.active_ms) },
+    ]),
+  );
+  const todayState = todaySession ? stateOf.get(todaySession.id) ?? null : null;
+  const todayDone = todayState?.status === "completed";
+  const todayRunning = todayState?.status === "active" || todayState?.status === "paused";
+
   return (
     <>
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-5 pb-6 pt-6">
@@ -113,6 +140,15 @@ export default async function HomePage() {
             <div className="flex flex-col gap-3.5 rounded-[20px] bg-sage p-5 text-ink">
               <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/60">
                 {longDow(todaySession.dow)} · today
+                {todayDone
+                  ? ` · done${
+                      todayState?.activeMs
+                        ? ` in ${Math.round(todayState.activeMs / 60_000)} min`
+                        : ""
+                    }`
+                  : todayRunning
+                    ? " · in progress"
+                    : ""}
               </span>
               <div>
                 <div className="font-display text-[30px] font-semibold uppercase leading-none tracking-[-0.03em]">
@@ -129,7 +165,7 @@ export default async function HomePage() {
                 href={`/session/${todaySession.date}`}
                 className="w-full rounded-full bg-ink px-4 py-3.5 text-center font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-sage"
               >
-                Start session
+                {todayDone ? "See the recap" : todayRunning ? "Resume session" : "Start session"}
               </Link>
             </div>
             {/* Open by default: this is the session you are about to do. */}
@@ -167,6 +203,7 @@ export default async function HomePage() {
 /** Maps a planned_sessions row with its joined exercises into the card's shape. */
 function toSummary(s: any): SessionSummary {
   return {
+    id: s.id,
     dow: s.dow,
     date: s.date,
     sessionName: s.session_name,

@@ -23,6 +23,8 @@ export interface SessionExercise {
 }
 
 export interface SessionSummary {
+  /** planned_sessions.id — needed to match the session row that records what was done. */
+  id: string;
   dow: string;
   date: string;
   sessionName: string;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -21,8 +21,6 @@ import {
 } from "./actions";
 import { ExercisePicker } from "./exercise-picker";
 import { draftFor, prefillReps, prefillWeight } from "./prefill";
-import { scheduleRestCue, speak, stopSpeaking, unlockAudio } from "@/lib/audio/cue";
-import { spokenRecap, type Tone } from "@/lib/coach/tone";
 
 /**
  * The logging screen.
@@ -92,7 +90,6 @@ export function SessionLogger({
   exercises,
   initialSession,
   initialSets,
-  tone,
 }: {
   date: string;
   dow: string;
@@ -105,7 +102,6 @@ export function SessionLogger({
   exercises: LoggerExercise[];
   initialSession: LiveSession | null;
   initialSets: LoggedSet[];
-  tone: Tone;
 }) {
   const router = useRouter();
   const [session, setSession] = useState(initialSession);
@@ -175,13 +171,6 @@ export function SessionLogger({
 
   function begin() {
     setError(null);
-    // Unlock audio HERE, synchronously inside the tap, before any await.
-    //
-    // iOS will not play audio from a context that was not created during a user gesture,
-    // and a beep scheduled on a suspended context is dropped silently — no error, nothing
-    // to debug from. Moving this after the await would put it outside the gesture and
-    // every rest cue for the session would be mute.
-    unlockAudio();
     startTransition(async () => {
       const res = await startSession(plannedSessionId);
       if (!res.ok || !res.sessionId) {
@@ -250,7 +239,6 @@ export function SessionLogger({
    * explicit tap pins it until the user taps another.
    */
   const [pinnedId, setPinnedId] = useState<string | null>(null);
-  const [cuesOn, setCuesOn] = useState(true);
 
   const firstUndone =
     exercises.find((ex) => {
@@ -277,21 +265,6 @@ export function SessionLogger({
       router.refresh();
     });
   }
-
-  /*
-   * Schedules the end-of-rest cue, cancelling any rest already running.
-   *
-   * The cancel matters: ticking the next set before the previous rest expires would
-   * otherwise leave two beeps queued, and they would arrive during the set.
-   */
-  const cancelCue = useRef<(() => void) | null>(null);
-  const onRestScheduled = useCallback(
-    (sec: number) => {
-      cancelCue.current?.();
-      cancelCue.current = cuesOn ? scheduleRestCue(sec) : null;
-    },
-    [cuesOn],
-  );
 
   /*
    * The mid-session exercise picker.
@@ -446,7 +419,6 @@ export function SessionLogger({
         budgetMin={budgetMin}
         sets={sets}
         exercises={exercises}
-        tone={tone}
         sessionId={session?.id ?? null}
         representative={session?.representative ?? true}
       />
@@ -510,7 +482,6 @@ export function SessionLogger({
               onDoThisNext={
                 running && ex.exerciseId !== expandedId ? () => doThisNext(ex) : undefined
               }
-              onRestScheduled={onRestScheduled}
               onSwap={running ? () => openPicker({ mode: "swap", exercise: ex }) : undefined}
               onDrop={
                 running && ex.addedInSession && !hasAnyLoggedSet(ex)
@@ -552,8 +523,6 @@ export function SessionLogger({
           pending={pending}
           onTogglePause={togglePause}
           onFinish={finish}
-          cuesOn={cuesOn}
-          onToggleCues={() => setCuesOn((v) => !v)}
         />
       )}
 
@@ -616,7 +585,6 @@ function ExerciseBlock({
   expanded,
   onExpand,
   onDoThisNext,
-  onRestScheduled,
   disabled,
 }: {
   exercise: LoggerExercise;
@@ -633,8 +601,6 @@ function ExerciseBlock({
   onExpand: () => void;
   /** Undefined for the exercise already open, where it would be a no-op. */
   onDoThisNext?: () => void;
-  /** Called when a rest begins, with its length. Schedules the end-of-rest cue. */
-  onRestScheduled: (sec: number) => void;
   disabled: boolean;
 }) {
   /*
@@ -841,9 +807,6 @@ function ExerciseBlock({
                   } else {
                     onCommit(exercise, setNumber);
                     setRestUntil(Date.now() + exercise.restSec * 1000);
-                    // Scheduled here, in the same tap, because the cue's timing is known
-                    // the instant the rest starts. Nothing needs to watch the clock.
-                    onRestScheduled(exercise.restSec);
                   }
                 }}
                 disabled={disabled}
@@ -895,8 +858,6 @@ function ClockBar({
   pending,
   onTogglePause,
   onFinish,
-  cuesOn,
-  onToggleCues,
 }: {
   elapsedMs: number;
   budgetMin: number | null;
@@ -905,8 +866,6 @@ function ClockBar({
   pending: boolean;
   onTogglePause: () => void;
   onFinish: () => void;
-  cuesOn: boolean;
-  onToggleCues: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const mins = Math.floor(elapsedMs / 60_000);
@@ -960,18 +919,6 @@ function ClockBar({
 
         <button
           type="button"
-          onClick={onToggleCues}
-          aria-pressed={cuesOn}
-          aria-label={cuesOn ? "Turn rest sound off" : "Turn rest sound on"}
-          className={`relative rounded-full border px-2.5 py-2.5 font-mono text-[13px] leading-none ${
-            cuesOn ? "border-sage/60 text-sage" : "border-line text-steel"
-          }`}
-        >
-          {cuesOn ? "♪" : "✕"}
-        </button>
-
-        <button
-          type="button"
           onClick={onTogglePause}
           disabled={pending}
           className="relative rounded-full border border-line px-4 py-2.5 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted disabled:opacity-50"
@@ -1010,7 +957,6 @@ function Recap({
   budgetMin,
   sets,
   exercises,
-  tone,
   sessionId,
   representative,
 }: {
@@ -1020,12 +966,10 @@ function Recap({
   budgetMin: number | null;
   sets: LoggedSet[];
   exercises: LoggerExercise[];
-  tone: Tone;
   sessionId: string | null;
   representative: boolean;
 }) {
   const [repFlag, setRepFlag] = useState(representative);
-  const [speaking, setSpeaking] = useState(false);
   const [pending, startTransition] = useTransition();
   const mins = Math.round(elapsedMs / 60_000);
   const prescribed = exercises.reduce((a, e) => a + e.sets, 0);
@@ -1077,39 +1021,6 @@ function Recap({
           </div>
         ))}
       </div>
-
-      {/*
-        The spoken summary. SpeechSynthesis is free, offline and needs no key — the voice
-        is robotic, which is the honest trade for no infrastructure. Scoped to the recap on
-        purpose: a summary read once is useful, narration during a session is noise.
-      */}
-      <button
-        type="button"
-        onClick={() => {
-          if (speaking) {
-            stopSpeaking();
-            setSpeaking(false);
-            return;
-          }
-          const hitTarget = byExercise
-            .filter((x) => {
-              const ex = exercises.find((e) => e.name === x.name);
-              if (!ex || x.done.length < ex.sets) return false;
-              const target = Number(prefillReps(ex.targetReps));
-              if (!Number.isFinite(target) || target <= 0) return false;
-              return x.done.every((s) => (s.reps ?? 0) >= target);
-            })
-            .map((x) => x.name);
-          const skipped = exercises
-            .filter((e) => !byExercise.some((x) => x.name === e.name))
-            .map((e) => e.name);
-          setSpeaking(true);
-          speak(spokenRecap(tone, { sets: sets.length, minutes: mins, budgetMin, hitTarget, skipped }));
-        }}
-        className="rounded-[12px] border border-line bg-card px-4 py-3 font-mono text-[12px] uppercase tracking-[0.1em] text-muted active:border-sage active:text-sage"
-      >
-        {speaking ? "Stop" : "Read it out"}
-      </button>
 
       {/*
         The flag that stops a light session becoming the working weight. Offered here

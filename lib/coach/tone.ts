@@ -60,68 +60,9 @@ export function toneInstruction(tone: Tone): string {
   ].join("\n");
 }
 
-/* ------------------------------------------------------------------ *
- * Spoken recap
- * ------------------------------------------------------------------ */
-
-export interface RecapFacts {
-  sets: number;
-  minutes: number;
-  budgetMin: number | null;
-  /**
-   * Exercises where every prescribed set reached its rep target.
-   *
-   * Deliberately NOT "earned a weight increase": that decision belongs to
-   * lib/progression.ts, which weighs the rep range, the increment and whether the session
-   * was representative. Restating it here would be a second copy of the rule, drifting.
-   */
-  hitTarget: string[];
-  /** Exercises prescribed but never logged. */
-  skipped: string[];
-}
-
-/**
- * One short spoken summary.
- *
- * Read aloud, so it is written for the ear: no parentheses, no numbers that need a glance
- * to parse, and short enough to finish before he has put the phone down. Facts come from
- * the session rather than being generated, so the voice cannot invent a lift he did not do.
+/*
+ * The spoken recap lived here and is gone with the audio feature: the browser's
+ * SpeechSynthesis voice was not good enough to keep, and a robotic readout of a session
+ * is worse than no readout. Tone itself stays — it still shapes the coaching notes and
+ * the week note, which is where it earns its place.
  */
-export function spokenRecap(tone: Tone, f: RecapFacts): string {
-  const time =
-    f.budgetMin === null
-      ? `${f.minutes} minutes`
-      : f.minutes > f.budgetMin
-        ? `${f.minutes} minutes, ${f.minutes - f.budgetMin} over budget`
-        : `${f.minutes} minutes, inside your ${f.budgetMin}`;
-
-  if (tone === "sassy") {
-    const lines = [`${f.sets} sets in ${time}.`];
-    if (f.hitTarget.length) {
-      lines.push(`${joinList(f.hitTarget)} hit every set. Took you long enough.`);
-    }
-    if (f.skipped.length) {
-      lines.push(`You skipped ${joinList(f.skipped)}. I noticed.`);
-    }
-    if (!f.hitTarget.length && !f.skipped.length) {
-      lines.push("Nothing hit the top. Fine. That is most sessions.");
-    }
-    return lines.join(" ");
-  }
-
-  const lines = [`${f.sets} sets logged in ${time}.`];
-  if (f.hitTarget.length) {
-    lines.push(`${joinList(f.hitTarget)} hit the target on every set.`);
-  }
-  if (f.skipped.length) lines.push(`Not logged: ${joinList(f.skipped)}.`);
-  if (!f.hitTarget.length && !f.skipped.length) {
-    lines.push("Everything prescribed was logged, and nothing reached the top of its range.");
-  }
-  return lines.join(" ");
-}
-
-/** "a, b and c" — spoken, so an Oxford comma reads as a pause in the wrong place. */
-function joinList(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}

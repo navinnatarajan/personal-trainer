@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 
 import { createClient, getUser } from "@/lib/supabase/server";
-import { isTone } from "@/lib/coach/tone";
 import { SessionLogger, type LoggerExercise } from "./session-logger";
 
 /**
@@ -53,13 +52,6 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
     );
   }
 
-  // Tone, for the coaching copy and the spoken recap.
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("tone")
-    .eq("id", user.id)
-    .maybeSingle();
-
   // An in-flight or completed session for this prescription, if one exists.
   const { data: live } = await supabase
     .from("sessions")
@@ -70,32 +62,61 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
     .limit(1)
     .maybeSingle();
 
-  const { data: logged } = live
+  const { data: logged, error: loggedError } = live
     ? await supabase
         .from("set_logs")
         .select("exercise_id, set_number, weight_lbs, reps")
         .eq("session_id", live.id)
-    : { data: [] };
+    : { data: [], error: null };
+  // Losing logged sets silently would show ticked work as undone, which is the one thing
+  // this screen must never do.
+  if (loggedError) {
+    throw new Error(
+      `Could not load your logged sets: ${loggedError.message}. Reload and try again.`,
+    );
+  }
 
   // Per-session display order overrides, from "do this next".
-  const { data: orderRows } = live
+  const { data: orderRows, error: orderError } = live
     ? await supabase
         .from("session_exercise_order")
         .select("exercise_id, sort_order")
         .eq("session_id", live.id)
-    : { data: [] };
+    : { data: [], error: null };
+  if (orderError) {
+    throw new Error(
+      `Could not load this session's exercise order: ${orderError.message}. Reload and try again.`,
+    );
+  }
 
   // Exercises added to or removed from this session after it started. The prescription is
   // immutable; what was actually trained is the prescription plus these.
-  const { data: changes } = live
+  // The embed is named explicitly, and it has to be.
+  //
+  // session_exercise_changes has TWO foreign keys to exercises — exercise_id and
+  // replaces_exercise_id — so a bare `exercises(...)` is ambiguous and PostgREST rejects
+  // the whole query with PGRST201. The first version did exactly that and discarded the
+  // error, so `changes` came back null, every swap and addition rendered as nothing, and
+  // a real session got logged into the slots the user thought he had replaced.
+  const { data: changes, error: changesError } = live
     ? await supabase
         .from("session_exercise_changes")
         .select(
           "exercise_id, change, replaces_exercise_id, target_weight, target_reps, " +
-            "rest_sec, coaching_note, sets, sort_order, exercises(name, unit)",
+            "rest_sec, coaching_note, sets, sort_order, " +
+            "exercises!session_exercise_changes_exercise_id_fkey(name, unit)",
         )
         .eq("session_id", live.id)
-    : { data: [] };
+    : { data: [], error: null };
+
+  // Thrown rather than ignored. Silently losing these means the screen shows the
+  // prescription as though nothing had been changed, which is worse than an error: the
+  // user logs against exercises they already swapped away.
+  if (changesError) {
+    throw new Error(
+      `Could not load this session's exercise changes: ${changesError.message}. Reload and try again.`,
+    );
+  }
 
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const rows = (planned.planned_exercises ?? []) as any[];
@@ -165,7 +186,6 @@ export default async function SessionPage({ params }: PageProps<"/session/[date]
       headline={planned.headline ?? null}
       plannedSessionId={planned.id}
       exercises={exercises}
-      tone={isTone(profile?.tone) ? profile.tone : "professional"}
       initialSession={
         live
           ? {
