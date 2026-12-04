@@ -219,8 +219,35 @@ function pipFor(c: DayCell): { colour: string; title: string } {
   return { colour: "transparent", title: "nothing" };
 }
 
-/** Days with anything to show, which is what the strip can open. */
-const OPENABLE = WEEK.filter((c) => c.planned || c.actual).map((c) => c.date);
+/*
+ * Every day is openable, including the ones with nothing on them.
+ *
+ * They were inert before, dimmed to show there was nothing to see, and the first question
+ * asked of the strip was why Monday and Tuesday could not be tapped. A control that does
+ * nothing when pressed reads as broken, not as empty — an empty day has to say it is
+ * empty, which it cannot do if it refuses to open.
+ *
+ * It also answers an older request directly: a day with no session should still have
+ * something to log, which is where an unplanned session or an activity goes.
+ */
+const OPENABLE = WEEK.filter((c) => !c.isToday).map((c) => c.date);
+
+/*
+ * Today is excluded, because today is the hero at the top of the page — in full, already
+ * expanded, outlined in sage. Its chip reads as the current day rather than as something
+ * to open, and giving it a radio with no card behind it would be a chip that does nothing
+ * when pressed, which is the bug this change exists to remove.
+ *
+ * The day that opens by default is the next one still to do, so the page always lands with
+ * something expanded and the first thing expanded is the next thing to act on.
+ */
+const DEFAULT_OPEN =
+  // The next day with actual training on it. A rest day is the next day with a
+  // prescription, and opening the page on "Rest" tells the reader nothing to act on.
+  WEEK.find((c) => c.date > TODAY && c.planned && !c.planned.isRest && !c.actual)?.date ??
+  WEEK.find((c) => c.date > TODAY && c.planned && !c.actual)?.date ??
+  WEEK.filter((c) => !c.isToday).at(-1)?.date ??
+  null;
 
 const TODAY_CELL = WEEK.find((c) => c.isToday) ?? null;
 
@@ -281,6 +308,31 @@ const CHECKIN = (() => {
 function dayCard(c: DayCell): string {
   const p = c.planned;
   const a = c.actual;
+
+  // Nothing prescribed and nothing logged. Says so, and offers the two things that could
+  // go here — which is also the answer to "a rest day should still have something to do".
+  if (!p && !a) {
+    const past = c.date < TODAY;
+    return `<label class="day r-${c.date}" for="sel-${c.date}">
+      <span class="when"><b>${esc(c.dow)}</b><span>${esc(c.date.slice(5))}</span></span>
+      <span class="what">
+        <b style="color:var(--muted)">Nothing scheduled</b>
+        <span class="groups"><span class="gp" style="background:var(--line);color:var(--muted)">free</span></span>
+      </span>
+      <span class="dur">—</span>
+    </label>
+    <div class="dbody b-${c.date}">
+      <p class="why2">${
+        past
+          ? "No session was planned and none was logged. If you trained anyway, it can still be added."
+          : "No session planned. The week has four training days; this is not one of them."
+      }</p>
+      <div class="acts">
+        <a class="act" href="#">Log a session</a>
+        <a class="act" href="#">Log sport or a walk</a>
+      </div>
+    </div>`;
+  }
   const missed = !a && p && !p.isRest && c.date < TODAY;
   const doneProperly = a?.status === "completed" && !a.attendanceOnly;
 
@@ -385,6 +437,12 @@ const GROUPS = [
     label: "Done this week",
     rows: WEEK.filter((c) => c.date !== TODAY && c.actual),
   },
+  {
+    // Last, and only the ones that exist. A free day is not news; it is here so the strip
+    // chip has somewhere to go and so an unlogged session can still be added.
+    label: "Free days",
+    rows: WEEK.filter((c) => c.date !== TODAY && !c.planned && !c.actual),
+  },
 ];
 
 const html = `<title>Lift</title>
@@ -417,8 +475,10 @@ const html = `<title>Lift</title>
      border-radius:10px;border:1px solid transparent;background:var(--surface);
      text-decoration:none;color:inherit}
   .d.today{border-color:var(--sage);background:var(--surface-2)}
-  /* Nothing planned and nothing logged: present in the week, not pretending to be a card. */
-  .d.empty{background:transparent;opacity:.55}
+  /* Nothing planned and nothing logged. Still tappable — it opens a card that says so —
+     but quieter, so the week's shape still reads at a glance. */
+  .d.bare{background:transparent}
+  .d.bare .dd{color:var(--steel)}
   .dl{font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
       color:var(--steel)}
   .dd{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
@@ -517,7 +577,10 @@ const html = `<title>Lift</title>
     labels for it, so tapping either opens that day — which is what the strip was missing.
   -->
   ${OPENABLE.map(
-    (d) => `<input type="radio" name="day" id="sel-${d}" class="dsel">`,
+    (d) =>
+      `<input type="radio" name="day" id="sel-${d}" class="dsel"${
+        d === DEFAULT_OPEN ? " checked" : ""
+      }>`,
   ).join("\n  ")}
 
   <header>
@@ -532,18 +595,20 @@ const html = `<title>Lift</title>
   <div class="strip">
     ${WEEK.map((c) => {
       const pip = pipFor(c);
-      const open = Boolean(c.planned || c.actual);
+      const bare = !c.planned && !c.actual;
+      const cls = `d c-${c.date}${c.isToday ? " today" : ""}${
+        c.isCheckin ? " checkin" : ""
+      }${bare ? " bare" : ""}`;
       const inner = `
       <span class="dl">${esc(c.dow)}</span>
       <span class="dd">${esc(c.date.slice(8))}</span>
       <span class="pip" style="background:${pip.colour}" title="${esc(pip.title)}"></span>`;
-      return open
-        ? `<label class="d c-${c.date}${c.isToday ? " today" : ""}${
-            c.isCheckin ? " checkin" : ""
-          }" for="sel-${c.date}">${inner}
-    </label>`
-        : `<span class="d empty${c.isToday ? " today" : ""}${c.isCheckin ? " checkin" : ""}">${inner}
-    </span>`;
+      // Today is the hero below, so its chip marks the current day rather than opening.
+      return c.isToday
+        ? `<span class="${cls}" aria-current="date">${inner}
+    </span>`
+        : `<label class="${cls}" for="sel-${c.date}">${inner}
+    </label>`;
     }).join("\n    ")}
   </div>
 

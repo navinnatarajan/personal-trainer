@@ -396,3 +396,48 @@ Three specific reasons:
 
 If the top needs more identity, the check-in row immediately below already introduces clay
 as a second accent and earns it by carrying information. That is the place to put colour.
+
+## Review round 4 — why Monday and Tuesday would not open
+
+Asked whether Monday and Tuesday were inert because a new plan had started on Wednesday.
+Close, but not the reason, and the real answer is more interesting.
+
+| day | prescribed | logged | was tappable |
+|---|---|---|---|
+| Mon 30 Nov | no | no | no |
+| Tue 1 Dec | no | no | no |
+| Wed 2 Dec | **no** | **yes** | yes |
+| Thu–Sun | yes | Thu, Fri | yes |
+
+The plan starts **Thursday**, not Wednesday. Wednesday opened because a *session* exists on
+it, not because the plan covers it. Monday and Tuesday had neither — nothing prescribed,
+nothing logged — so there was nothing to show.
+
+**But the question is the finding.** A chip that does nothing when pressed reads as broken,
+not as empty: an empty day has to be able to say it is empty, which it cannot do if it
+refuses to open. Every day now opens, and a free day's card says whether anything was
+planned, notes that a session can still be added if it was trained anyway, and offers the
+two things that belong there — log a session, log sport or a walk.
+
+That also answers an older request directly: *a rest day should still have something to
+log.* A free day is now where an unplanned session or an activity goes.
+
+### Two bugs found while fixing it
+
+**Today's chip had a radio and no card.** Today renders as the hero at the top, in full, so
+there was no day card for it — pressing its own chip would have selected a radio that
+opened nothing. Exactly the bug being fixed, one row higher. Today's chip is now a marker
+rather than a control, carrying `aria-current`, which is what it already looked like.
+Verified: six radios, six cards, nothing orphaned either way.
+
+**Nothing was open by default,** so the page landed with every day collapsed. It now opens
+on the next day with real training on it — deliberately skipping a rest day, since opening
+the page on "Rest" gives the reader nothing to act on. Today that is Sunday, Leg Press at
+275.
+
+## Deferred by request
+
+- Reminders in any form. Picked up in a later version; the `.ics` route is the recommended
+  starting point when it is.
+- A coloured top-bar variant. Offered and not generated, which was called out fairly, and
+  then dropped.
