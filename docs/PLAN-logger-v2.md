@@ -247,3 +247,57 @@ Steps 1 and 2 are what make the logger pleasant. Step 3 is what makes it correct
 1. **Drag versus accordion plus "do this next".** My recommendation is the latter, for the
    reasons in §2. This is the one choice that changes what gets built.
 2. Which second tone — I assumed sassy, as the two you listed first.
+
+---
+
+# Lift screen, re-mockup — 2026-12-04
+
+`docs/design/lift.html`, generated from the live database by `npm run mockup:lift`.
+Answers four complaints: the page is scrolling text and not sleek; it should say which day
+is what muscle group or theme and why; tapping a day should open the workout; and it must be
+possible to do Friday's session on Thursday.
+
+## What changed
+
+**The week in one row, not a scroll.** Seven chips across the top — day, date, a coloured
+pip for a training day, green once done, today outlined. The whole week is legible without
+moving, which is most of the "scrolling text" complaint.
+
+**Theme first, reasoning second, and they were already in the data.** The model writes
+session names like *"Full Body — return from illness"*. The half before the dash is the
+theme and goes in the heading; the half after is reasoning and belongs in a line below.
+Splitting on the dash turns one long name into a hierarchy for free.
+
+**Muscle groups as chips with counts**, derived from `exercises.muscle_group` on the
+prescription — *Legs 3 · Shoulders 2 · Back 1 · Core 1* — colour-coded, so what a day
+trains reads before any text does.
+
+**One line per day until tapped.** Each day is a `details` row; expanding shows the
+exercises with a group-coloured bar, sets, reps, rest and weight. No JavaScript.
+
+## The rigid flow had a cause in the schema
+
+`start_session` copied `planned_sessions.date` onto the session row, so training Friday's
+prescription on Thursday recorded a **Friday** session. Everything downstream inherits
+that: attendance lands on the wrong day, days-since-trained is wrong, and performed order
+within the week is wrong.
+
+The two facts were already separate in the schema and simply conflated here —
+`planned_session_id` says what was trained, `date` says when, and `planned_session_id` has
+been nullable since 0001 precisely because unplanned visits happen. `start_session` now
+records the user's local today, read from `profiles.timezone` rather than `current_date`,
+which is UTC and would file a late-evening session tomorrow.
+
+Verified against the harness: a session scheduled for 11 December, started on the 4th,
+records the 4th.
+
+So **"Do this today"** on any day's panel is now a one-tap action rather than a feature
+needing a schema decision, and the panel says what it does: the prescription stays as
+written and the session records when it was actually done.
+
+## Open
+
+- The rest-day branch cannot be seen in today's snapshot, because today is a training day.
+  Worth regenerating on a Saturday before building it.
+- A session already completed shows "See the recap" rather than a start action, which is
+  the fix for finishing a workout and being offered to start it again.

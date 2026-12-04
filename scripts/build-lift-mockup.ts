@@ -1,0 +1,386 @@
+#!/usr/bin/env node
+/**
+ * Writes docs/design/lift.html from the LIVE database.
+ *
+ * Re-mockup of the Lift screen. The complaints it answers, verbatim: the page is scrolling
+ * text and not sleek; it should say which day is what muscle group or theme and why; tapping
+ * a day should open the workout; and it must be possible to do Friday's session on Thursday
+ * when the week moves, because the rigid flow makes it hard to use.
+ *
+ * Usage: npx vite-node scripts/build-lift-mockup.ts
+ */
+import { createClient } from "@supabase/supabase-js";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const env: Record<string, string> = {};
+for (const line of readFileSync(".env.local", "utf8").split("\n")) {
+  const i = line.indexOf("=");
+  const t = line.trim();
+  if (!t || t.startsWith("#") || i < 0) continue;
+  env[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+}
+for (const k of ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
+  if (!env[k]) throw new Error(`${k} is missing from .env.local`);
+}
+
+const USER = "7e450fac-ac37-4b2e-b271-ca3afc6ae63f";
+const TODAY = new Date().toISOString().slice(0, 10);
+const OUT = resolve("docs/design/lift.html");
+
+const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { persistSession: false },
+});
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const [{ data: plan }, { data: planned }, { data: done }] = await Promise.all([
+  db
+    .from("week_plans")
+    .select("id, week_number, starts_on, ends_on, notes")
+    .eq("user_id", USER)
+    .eq("status", "active")
+    .maybeSingle(),
+  db
+    .from("planned_sessions")
+    .select(
+      "id, date, dow, session_name, time_budget_min, warmup_min, headline, " +
+        "planned_exercises(sort_order, sets, target_weight, target_reps, rest_sec, tag, " +
+        "coaching_note, exercises(name, muscle_group))",
+    )
+    .eq("user_id", USER)
+    .order("date"),
+  db
+    .from("sessions")
+    .select("planned_session_id, date, status, active_ms, set_logs(id)")
+    .eq("user_id", USER),
+]);
+
+if (!plan) throw new Error("No active plan — nothing to mock.");
+
+const sessions = ((planned ?? []) as any[])
+  .filter((s) => s.date >= plan.starts_on && s.date <= plan.ends_on)
+  .map((s) => {
+    const groups: Record<string, number> = {};
+    for (const e of s.planned_exercises ?? []) {
+      const g = e.exercises?.muscle_group ?? "Other";
+      groups[g] = (groups[g] ?? 0) + 1;
+    }
+    const state = ((done ?? []) as any[]).find((d) => d.planned_session_id === s.id);
+    return {
+      id: s.id as string,
+      date: s.date as string,
+      dow: s.dow as string,
+      name: s.session_name as string,
+      budget: s.time_budget_min as number,
+      warmup: (s.warmup_min ?? null) as number | null,
+      headline: (s.headline ?? "") as string,
+      groups,
+      exercises: ((s.planned_exercises ?? []) as any[])
+        .slice()
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .map((e) => ({
+          name: e.exercises?.name ?? "Unknown",
+          group: e.exercises?.muscle_group ?? "Other",
+          sets: e.sets as number,
+          weight: e.target_weight === null ? null : Number(e.target_weight),
+          reps: e.target_reps as string,
+          rest: e.rest_sec as number,
+          tag: (e.tag ?? null) as string | null,
+          note: (e.coaching_note ?? "") as string,
+        })),
+      /** A rest day is a prescription with no real work, which the model expresses badly. */
+      isRest: /rest/i.test(s.session_name as string),
+      status: (state?.status ?? null) as string | null,
+      loggedSets: state?.set_logs?.length ?? 0,
+      actualMin: state?.active_ms ? Math.round(Number(state.active_ms) / 60000) : null,
+      actualDate: (state?.date ?? null) as string | null,
+    };
+  });
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+const esc = (s: unknown) =>
+  String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
+
+/**
+ * The theme, as two or three words.
+ *
+ * The session names the model writes are long and sometimes carry an em-dash explainer —
+ * "Full Body — return from illness". The theme is the half before the dash; the rest is
+ * reasoning and belongs in the line below, which is most of the fix for "scrolling text".
+ */
+function theme(name: string): string {
+  return name.split(/\s+[—–-]\s+/)[0].trim();
+}
+function subtitle(name: string): string {
+  const parts = name.split(/\s+[—–-]\s+/);
+  return parts.length > 1 ? parts.slice(1).join(" — ").trim() : "";
+}
+
+/** The muscle groups a session actually trains, biggest share first. */
+function groupLabel(groups: Record<string, number>): string {
+  return Object.entries(groups)
+    .sort((a, b) => b[1] - a[1])
+    .map(([g]) => g)
+    .join(" · ");
+}
+
+const GROUP_COLOUR: Record<string, string> = {
+  Chest: "var(--mist)",
+  Back: "var(--mist)",
+  Shoulders: "var(--sage)",
+  Legs: "var(--clay)",
+  Biceps: "var(--moss)",
+  Triceps: "var(--moss)",
+  Core: "var(--steel)",
+};
+
+const todaySession = sessions.find((s) => s.date === TODAY) ?? null;
+const DOWS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const html = `<title>Lift</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+  :root{
+    --ink:#0C1014; --surface:#141A20; --surface-2:#19212a;
+    --line:#2B353D; --line-soft:#202a33;
+    --muted:#9BA39C; --bone:#DEDECB; --steel:#7C857E;
+    --sage:#CFD5B4; --mist:#7F9BA0; --clay:#D08A6B; --moss:#7FA06A; --alert:#E37E6B;
+    --sans:"Hanken Grotesk",ui-sans-serif,system-ui,sans-serif;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--bone);font-family:var(--sans);
+       line-height:1.5;-webkit-font-smoothing:antialiased}
+  .note{max-width:430px;margin:0 auto;padding:16px 20px;border-bottom:1px solid var(--line);
+        color:var(--steel);font-family:var(--mono);font-size:10.5px;line-height:1.7;
+        text-transform:uppercase;letter-spacing:.1em}
+  .wrap{max-width:430px;margin:0 auto;padding:22px 20px 90px}
+
+  header{display:flex;align-items:baseline;justify-content:space-between}
+  .eyebrow{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.16em;
+           text-transform:uppercase;color:var(--steel)}
+
+  /* ---- week strip: the whole week in one glance, no scrolling ---- */
+  .strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:16px}
+  .d{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 0 6px;
+     border-radius:10px;border:1px solid transparent;background:var(--surface);
+     text-decoration:none;color:inherit}
+  .d.today{border-color:var(--sage);background:var(--surface-2)}
+  .d.off{background:transparent}
+  .dl{font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
+      color:var(--steel)}
+  .dd{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+  .pip{width:16px;height:3px;border-radius:2px;background:var(--line)}
+  .pip.done{background:var(--moss)}
+
+  /* ---- today ---- */
+  .hero{margin-top:14px;border-radius:18px;background:var(--sage);color:var(--ink);
+        padding:16px 16px 14px;display:flex;flex-direction:column;gap:10px}
+  .hero .tag{font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.14em;
+             text-transform:uppercase;color:rgba(12,16,20,.55)}
+  .hero h1{margin:0;font-size:27px;line-height:1.02;letter-spacing:-.03em;
+           text-transform:uppercase;font-weight:600}
+  .hero .why{font-size:13px;line-height:1.4;color:rgba(12,16,20,.78)}
+  .hero .meta{display:flex;gap:12px;font-family:var(--mono);font-size:10.5px;
+              letter-spacing:.06em;text-transform:uppercase;color:rgba(12,16,20,.6)}
+  .go{display:block;border-radius:999px;background:var(--ink);color:var(--sage);
+      padding:13px;text-align:center;font-size:13.5px;font-weight:700;
+      letter-spacing:.1em;text-transform:uppercase;text-decoration:none}
+
+  .rest{margin-top:14px;border:1px solid var(--line);border-radius:18px;
+        background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:8px}
+  .rest h1{margin:0;font-size:24px;line-height:1;letter-spacing:-.02em;
+           text-transform:uppercase;font-weight:600;color:var(--bone)}
+
+  /* ---- the rest of the week, one line each until tapped ---- */
+  h2{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.16em;
+     text-transform:uppercase;color:var(--steel);margin:24px 0 8px}
+  details.day{border:1px solid var(--line);border-radius:14px;background:var(--surface);
+              margin-bottom:6px;overflow:hidden}
+  details.day[open]{border-color:var(--sage)}
+  details.day summary{list-style:none;cursor:pointer;display:grid;
+                      grid-template-columns:38px 1fr auto;gap:11px;align-items:center;
+                      padding:11px 13px}
+  details.day summary::-webkit-details-marker{display:none}
+  .when{display:flex;flex-direction:column;gap:1px}
+  .when b{font-family:var(--mono);font-size:12px;font-weight:600;line-height:1}
+  .when span{font-family:var(--mono);font-size:9px;color:var(--steel)}
+  .what b{display:block;font-size:14px;font-weight:600;line-height:1.2}
+  .groups{display:flex;gap:4px;align-items:center;margin-top:4px;flex-wrap:wrap}
+  .gp{font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;
+      color:var(--ink);border-radius:3px;padding:1px 4px}
+  .dur{font-family:var(--mono);font-size:11px;color:var(--steel);text-align:right}
+  .doneflag{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;
+            color:var(--moss)}
+
+  .body{border-top:1px solid var(--line);padding:11px 13px 13px}
+  .why2{font-size:12.5px;line-height:1.45;color:var(--muted);margin:0 0 10px}
+  .ex{display:grid;grid-template-columns:3px 1fr auto;gap:9px;align-items:baseline;
+      padding:7px 0;border-bottom:1px solid var(--line-soft)}
+  .ex:last-of-type{border-bottom:0}
+  .bar{width:3px;height:100%;min-height:15px;border-radius:2px}
+  .ex b{font-size:13px;font-weight:600;line-height:1.25}
+  .ex .sub{display:block;font-family:var(--mono);font-size:10px;color:var(--steel);margin-top:1px}
+  .ex .w{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums;text-align:right}
+  .acts{display:flex;gap:6px;margin-top:11px}
+  .act{flex:1;border:1px solid var(--line);border-radius:999px;padding:10px;
+       text-align:center;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;
+       text-transform:uppercase;color:var(--muted);text-decoration:none}
+  .act.primary{border-color:var(--sage);color:var(--sage)}
+  .flag{margin-top:9px;border-left:2px solid var(--clay);padding-left:9px;
+        font-size:12px;line-height:1.4;color:var(--muted)}
+  .weeknote{margin-top:22px;border:1px solid var(--line);border-radius:14px;
+            background:var(--surface);padding:13px}
+  .weeknote p{margin:0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+</style>
+
+<div class="note">
+  Lift — re-mockup · generated ${TODAY} from the live database · every number real
+</div>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Navin</span>
+    <span class="eyebrow">Week ${plan.week_number}</span>
+  </header>
+
+  <!--
+    The week in one row. Replaces scrolling to find out what is coming: seven chips, a
+    coloured pip for a training day, green once it is done, today outlined.
+  -->
+  <div class="strip">
+    ${DOWS.map((d, i) => {
+      const date = (() => {
+        const base = new Date(`${plan.starts_on}T00:00:00Z`);
+        base.setUTCDate(base.getUTCDate() + i);
+        return base.toISOString().slice(0, 10);
+      })();
+      const s = sessions.find((x) => x.date === date);
+      const isToday = date === TODAY;
+      const trains = s && !s.isRest;
+      return `<span class="d${isToday ? " today" : ""}${trains ? "" : " off"}">
+      <span class="dl">${d}</span>
+      <span class="dd">${date.slice(8)}</span>
+      <span class="pip${s?.status === "completed" ? " done" : ""}"
+            style="${trains ? "" : "background:transparent"}"></span>
+    </span>`;
+    }).join("\n    ")}
+  </div>
+
+  ${
+    todaySession && !todaySession.isRest
+      ? `<div class="hero">
+    <span class="tag">${esc(todaySession.dow)} · today${
+      todaySession.status === "completed" ? " · done" : ""
+    }</span>
+    <h1>${esc(theme(todaySession.name))}</h1>
+    <span class="meta">
+      <span>${esc(groupLabel(todaySession.groups))}</span>
+      <span>${todaySession.budget} min</span>
+      <span>${todaySession.exercises.length} lifts</span>
+    </span>
+    <p class="why">${esc(subtitle(todaySession.name) || todaySession.headline)}</p>
+    <a class="go" href="#">${
+      todaySession.status === "completed"
+        ? `See the recap · ${todaySession.actualMin ?? "?"} min`
+        : "Start"
+    }</a>
+  </div>`
+      : `<div class="rest">
+    <span class="eyebrow">Today</span>
+    <h1>Rest day</h1>
+    <p class="why2" style="margin:0">
+      Deliberate, not a missed session. Log your weight below, or pull a session forward
+      from any day this week.
+    </p>
+  </div>`
+  }
+
+  <h2>The rest of the week</h2>
+  ${sessions
+    .filter((s) => s.date !== TODAY)
+    .map((s) => {
+      const past = s.date < TODAY;
+      return `<details class="day"${past ? "" : ""}>
+    <summary>
+      <span class="when"><b>${esc(s.dow)}</b><span>${esc(s.date.slice(5))}</span></span>
+      <span class="what">
+        <b>${esc(theme(s.name))}</b>
+        <span class="groups">
+          ${
+            s.isRest
+              ? '<span class="gp" style="background:var(--steel)">rest</span>'
+              : Object.entries(s.groups)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(
+                    ([g, n]) =>
+                      `<span class="gp" style="background:${GROUP_COLOUR[g] ?? "var(--line)"}">${esc(g)} ${n}</span>`,
+                  )
+                  .join("")
+          }
+        </span>
+      </span>
+      <span class="dur">
+        ${s.isRest ? "—" : `${s.budget}m`}
+        ${s.status === "completed" ? `<span class="doneflag">done</span>` : ""}
+      </span>
+    </summary>
+    <div class="body">
+      <p class="why2">${esc(subtitle(s.name) || s.headline)}</p>
+      ${
+        s.isRest
+          ? ""
+          : s.exercises
+              .map(
+                (e) => `<span class="ex">
+        <span class="bar" style="background:${GROUP_COLOUR[e.group] ?? "var(--line)"}"></span>
+        <span>
+          <b>${esc(e.name)}</b>
+          <span class="sub">${e.sets} × ${esc(e.reps)} · rest ${e.rest}s${
+            e.tag ? ` · ${esc(e.tag)}` : ""
+          }</span>
+        </span>
+        <span class="w">${e.weight === null ? "find it" : `${e.weight}`}</span>
+      </span>`,
+              )
+              .join("\n      ")
+      }
+      ${
+        s.isRest
+          ? ""
+          : `<div class="acts">
+        ${
+          s.status === "completed"
+            ? `<a class="act" href="#">See the recap</a>`
+            : `<a class="act primary" href="#">Do this today</a>
+               <a class="act" href="#">Open ${esc(s.dow)}</a>`
+        }
+      </div>
+      ${
+        s.status !== "completed" && s.date !== TODAY
+          ? `<p class="flag">Starting it today files it under today, not ${esc(
+              s.dow,
+            )} — the prescription stays as written and the session records when you actually did it.</p>`
+          : ""
+      }`
+      }
+    </div>
+  </details>`;
+    })
+    .join("\n  ")}
+
+  <div class="weeknote">
+    <span class="eyebrow">Why this week looks like this</span>
+    <p style="margin-top:6px">${esc(
+      (plan.notes ?? "").split(/(?<=\.)\s+/).slice(0, 2).join(" ") || "No note.",
+    )}</p>
+  </div>
+</div>
+`;
+
+writeFileSync(OUT, html);
+const st = statSync(OUT);
+console.log(`Wrote    ${OUT} (${st.size} bytes)`);
+console.log(`Week     ${plan.week_number}  ${plan.starts_on}..${plan.ends_on}`);
+console.log(`Sessions ${sessions.map((s) => `${s.dow}${s.status === "completed" ? "*" : ""}`).join(" ")}`);

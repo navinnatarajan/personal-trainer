@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "check:env": "node scripts/check-env.mjs",
     "test:integration": "vitest run --config vitest.integration.config.mts",
-    "mockup:review": "vite-node scripts/build-review-mockup.ts"
+    "mockup:review": "vite-node scripts/build-review-mockup.ts",
+    "mockup:lift": "vite-node scripts/build-lift-mockup.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
