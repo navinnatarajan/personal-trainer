@@ -23,19 +23,18 @@
            text-transform:uppercase;color:var(--steel)}
 
   /* ---- week strip: the whole week in one glance, no scrolling ---- */
-  /* Columns match the days the plan actually covers: this one is a four-day mid-week
-     replan, and a fixed seven would squeeze it into the left half of the screen. */
-  .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:16px}
+  .strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:16px}
   .d{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 0 6px;
      border-radius:10px;border:1px solid transparent;background:var(--surface);
      text-decoration:none;color:inherit}
   .d.today{border-color:var(--sage);background:var(--surface-2)}
-  .d.off{background:transparent}
+  /* Nothing planned and nothing logged: present in the week, not pretending to be a card. */
+  .d.empty{background:transparent;opacity:.55}
   .dl{font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
       color:var(--steel)}
   .dd{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
-  .pip{width:16px;height:3px;border-radius:2px;background:var(--line)}
-  .pip.done{background:var(--moss)}
+  /* Colour is set inline from pipFor(), which has five states, not two. */
+  .pip{width:16px;height:3px;border-radius:2px}
   /* Check-in day: a ring rather than another colour, so it reads as a different kind of
      thing from a training day rather than a fourth training state. */
   .d.checkin{box-shadow:inset 0 0 0 1px var(--clay)}
@@ -63,6 +62,8 @@
       padding:13px;text-align:center;font-size:13.5px;font-weight:700;
       letter-spacing:.1em;text-transform:uppercase;text-decoration:none}
 
+  /* The rest-day hero. Cannot be seen in a snapshot generated on a training day; worth
+     regenerating on a Saturday before this gets built. */
   .rest{margin-top:14px;border:1px solid var(--line);border-radius:18px;
         background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:8px}
   .rest h1{margin:0;font-size:24px;line-height:1;letter-spacing:-.02em;
@@ -77,12 +78,18 @@
             border:1px solid var(--line);border-radius:14px;margin-bottom:6px}
   .dbody{display:none;background:var(--surface);border:1px solid var(--sage);
          border-top:0;border-radius:0 0 14px 14px;margin:-12px 0 6px;padding:11px 13px 13px}
+  .wrap:has(#sel-2026-12-02:checked) .r-2026-12-02{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
+  .wrap:has(#sel-2026-12-02:checked) .b-2026-12-02{display:block}
+  .wrap:has(#sel-2026-12-02:checked) .c-2026-12-02{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-03:checked) .r-2026-12-03{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
   .wrap:has(#sel-2026-12-03:checked) .b-2026-12-03{display:block}
   .wrap:has(#sel-2026-12-03:checked) .c-2026-12-03{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-04:checked) .r-2026-12-04{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
   .wrap:has(#sel-2026-12-04:checked) .b-2026-12-04{display:block}
   .wrap:has(#sel-2026-12-04:checked) .c-2026-12-04{border-color:var(--sage);background:var(--surface-2)}
+  .wrap:has(#sel-2026-12-05:checked) .r-2026-12-05{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
+  .wrap:has(#sel-2026-12-05:checked) .b-2026-12-05{display:block}
+  .wrap:has(#sel-2026-12-05:checked) .c-2026-12-05{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-06:checked) .r-2026-12-06{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
   .wrap:has(#sel-2026-12-06:checked) .b-2026-12-06{display:block}
   .wrap:has(#sel-2026-12-06:checked) .c-2026-12-06{border-color:var(--sage);background:var(--surface-2)}
@@ -126,8 +133,10 @@
     One hidden radio per day with a session. Both the strip chip and the day row are
     labels for it, so tapping either opens that day — which is what the strip was missing.
   -->
+  <input type="radio" name="day" id="sel-2026-12-02" class="dsel">
   <input type="radio" name="day" id="sel-2026-12-03" class="dsel">
   <input type="radio" name="day" id="sel-2026-12-04" class="dsel">
+  <input type="radio" name="day" id="sel-2026-12-05" class="dsel">
   <input type="radio" name="day" id="sel-2026-12-06" class="dsel">
 
   <header>
@@ -140,25 +149,40 @@
     coloured pip for a training day, green once it is done, today outlined.
   -->
   <div class="strip">
+    <span class="d empty">
+      <span class="dl">Mon</span>
+      <span class="dd">30</span>
+      <span class="pip" style="background:transparent" title="nothing"></span>
+    </span>
+    <span class="d empty">
+      <span class="dl">Tue</span>
+      <span class="dd">01</span>
+      <span class="pip" style="background:transparent" title="nothing"></span>
+    </span>
+    <label class="d c-2026-12-02" for="sel-2026-12-02">
+      <span class="dl">Wed</span>
+      <span class="dd">02</span>
+      <span class="pip" style="background:var(--mist)" title="logged, no numbers"></span>
+    </label>
     <label class="d c-2026-12-03" for="sel-2026-12-03">
       <span class="dl">Thu</span>
       <span class="dd">03</span>
-      <span class="pip done"></span>
+      <span class="pip" style="background:var(--moss)" title="done"></span>
     </label>
     <label class="d c-2026-12-04 today" for="sel-2026-12-04">
       <span class="dl">Fri</span>
       <span class="dd">04</span>
-      <span class="pip done"></span>
+      <span class="pip" style="background:var(--moss)" title="done"></span>
     </label>
-    <span class="d off">
+    <label class="d c-2026-12-05" for="sel-2026-12-05">
       <span class="dl">Sat</span>
       <span class="dd">05</span>
-      <span class="pip" style="background:transparent"></span>
-    </span>
+      <span class="pip" style="background:transparent" title="rest"></span>
+    </label>
     <label class="d c-2026-12-06 checkin" for="sel-2026-12-06">
       <span class="dl">Sun</span>
       <span class="dd">06</span>
-      <span class="pip"></span>
+      <span class="pip" style="background:var(--line)" title="planned"></span>
     </label>
   </div>
 
@@ -187,9 +211,7 @@
       <span class="when"><b>Sat</b><span>12-05</span></span>
       <span class="what">
         <b>Rest</b>
-        <span class="groups">
-          <span class="gp" style="background:var(--steel)">rest</span>
-        </span>
+        <span class="groups"><span class="gp" style="background:var(--steel)">rest</span></span>
       </span>
       <span class="dur">
         —
@@ -199,15 +221,16 @@
     <div class="dbody b-2026-12-05">
       <p class="why2">Rest day — deliberate, not a missed session</p>
       
+      <div class="acts">
+        <a class="act" href="#">Log something else</a>
+      </div>
       
     </div>
   <label class="day r-2026-12-06" for="sel-2026-12-06">
       <span class="when"><b>Sun</b><span>12-06</span></span>
       <span class="what">
         <b>Lower + Back Width</b>
-        <span class="groups">
-          <span class="gp" style="background:var(--clay)">Legs 3</span><span class="gp" style="background:var(--sage)">Shoulders 2</span><span class="gp" style="background:var(--mist)">Back 1</span><span class="gp" style="background:var(--steel)">Core 1</span>
-        </span>
+        <span class="groups"><span class="gp" style="background:var(--clay)">Legs 3</span><span class="gp" style="background:var(--sage)">Shoulders 2</span><span class="gp" style="background:var(--mist)">Back 1</span><span class="gp" style="background:var(--steel)">Core 1</span></span>
       </span>
       <span class="dur">
         60m
@@ -274,23 +297,40 @@
       </span>
       <div class="acts">
         <a class="act primary" href="#">Do this today</a>
-               <a class="act" href="#">Open Sun</a>
+                 <a class="act" href="#">Open Sun</a>
       </div>
       <p class="flag">Starting it today files it under today, not Sun — the prescription stays as written and the session records when you actually did it.</p>
     </div>
 
-  <h2>Done this week</h2>
+  <h2>Done this week <span style="color:var(--line)">2</span></h2>
+  <label class="day r-2026-12-02" for="sel-2026-12-02">
+      <span class="when"><b>Wed</b><span>12-02</span></span>
+      <span class="what">
+        <b>Gym - session 1 back</b>
+        <span class="groups"><span class="gp" style="background:var(--mist)">unplanned</span></span>
+      </span>
+      <span class="dur">
+        —
+        <span class="doneflag" style="color:var(--mist)">no numbers</span>
+      </span>
+    </label>
+    <div class="dbody b-2026-12-02">
+      <p class="why2">You trained, but the numbers did not get logged — it counts for consistency and not for progression.</p>
+      
+      <div class="acts">
+        <a class="act" href="#">See the recap</a>
+      </div>
+      
+    </div>
   <label class="day r-2026-12-03" for="sel-2026-12-03">
       <span class="when"><b>Thu</b><span>12-03</span></span>
       <span class="what">
         <b>Full Body</b>
-        <span class="groups">
-          <span class="gp" style="background:var(--mist)">Chest 1</span><span class="gp" style="background:var(--mist)">Back 1</span><span class="gp" style="background:var(--clay)">Legs 1</span><span class="gp" style="background:var(--sage)">Shoulders 1</span>
-        </span>
+        <span class="groups"><span class="gp" style="background:var(--mist)">Chest 1</span><span class="gp" style="background:var(--mist)">Back 1</span><span class="gp" style="background:var(--clay)">Legs 1</span><span class="gp" style="background:var(--sage)">Shoulders 1</span></span>
       </span>
       <span class="dur">
         30m
-        <span class="doneflag">done 29m</span>
+        <span class="doneflag">done · 6 sets</span>
       </span>
     </label>
     <div class="dbody b-2026-12-03">
@@ -328,7 +368,7 @@
         <span class="w">22.5</span>
       </span>
       <div class="acts">
-        <a class="act" href="#">See the recap</a>
+        <a class="act" href="#">See the recap · 29 min</a>
       </div>
       
     </div>

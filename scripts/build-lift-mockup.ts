@@ -51,8 +51,11 @@ const [{ data: plan }, { data: planned }, { data: done }, { data: profile }] = a
     .order("date"),
   db
     .from("sessions")
-    .select("planned_session_id, date, status, active_ms, set_logs(id)")
-    .eq("user_id", USER),
+    // By date range, not by planned_session_id: a session done outside the plan is
+    // exactly what a seven-day strip exists to surface, and keying on the plan hides it.
+    .select("planned_session_id, date, session_name, status, data_quality, active_ms, set_logs(id)")
+    .eq("user_id", USER)
+    .order("date"),
   db.from("profiles").select("checkin_dow, display_name").eq("id", USER).maybeSingle(),
 ]);
 
@@ -135,150 +138,91 @@ const GROUP_COLOUR: Record<string, string> = {
   Core: "var(--steel)",
 };
 
-const todaySession = sessions.find((s) => s.date === TODAY) ?? null;
+type Session = (typeof sessions)[number];
 
 /*
- * The week strip, over the plan's ACTUAL dates with weekdays derived from each date.
+ * The calendar week, Monday to Sunday, containing the plan.
  *
- * The first version walked seven days from `starts_on` and labelled them Mon..Sun from a
- * fixed array, on the assumption that a plan always begins on a Monday. This one does not:
- * it is the mid-week replan and starts on a Thursday, so the strip cheerfully labelled
- * 3 December as "Mon" and marked the wrong cell as today. Reading the generated output
- * caught it; the code looked fine.
+ * Seven cells rather than only the days the plan covers. This week is a four-day mid-week
+ * replan, and the plan's own range hides the fact that a session was done on the Wednesday
+ * before it started — which is precisely the thing a week overview should show. Each day
+ * carries whatever exists for it: a prescription, a session, both, or neither.
  *
- * The range is the plan's own, so a partial week shows four cells rather than three blanks.
+ * Weekdays come from the dates themselves. An earlier version walked seven days from the
+ * plan's start and labelled them Mon to Sun from a fixed array, which labelled a Thursday
+ * as Monday and put today's outline on the wrong cell.
  */
 const DOW_FROM_DATE = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/** ISO weekday the user checks in on: 1 is Monday, 7 is Sunday. */
 const CHECKIN_DOW = (profile?.checkin_dow ?? 7) as number;
 const isoDow = (d: Date) => (d.getUTCDay() === 0 ? 7 : d.getUTCDay());
-const STRIP = (() => {
-  const out: Array<{
-    date: string;
-    dow: string;
-    trains: boolean;
-    done: boolean;
-    isToday: boolean;
-    isCheckin: boolean;
-  }> = [];
-  for (
-    let d = new Date(`${plan.starts_on}T00:00:00Z`);
-    d.toISOString().slice(0, 10) <= plan.ends_on;
-    d.setUTCDate(d.getUTCDate() + 1)
-  ) {
+
+type DayCell = {
+  date: string;
+  dow: string;
+  isToday: boolean;
+  isCheckin: boolean;
+  /** The prescription for the day, if the plan covers it. */
+  planned: Session | null;
+  /** What was actually done, including sessions the plan never prescribed. */
+  actual: {
+    name: string;
+    status: string;
+    sets: number;
+    minutes: number | null;
+    attendanceOnly: boolean;
+    unplanned: boolean;
+  } | null;
+};
+
+const WEEK: DayCell[] = (() => {
+  const first = new Date(`${plan.starts_on}T00:00:00Z`);
+  // Back up to the Monday of that week.
+  first.setUTCDate(first.getUTCDate() - (isoDow(first) - 1));
+  const out: DayCell[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(first);
+    d.setUTCDate(d.getUTCDate() + i);
     const date = d.toISOString().slice(0, 10);
-    const s = sessions.find((x) => x.date === date);
+    const planned = sessions.find((x) => x.date === date) ?? null;
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const row = ((done ?? []) as any[]).find((x) => x.date === date);
+    /* eslint-enable @typescript-eslint/no-explicit-any */
     out.push({
       date,
       dow: DOW_FROM_DATE[d.getUTCDay()],
-      trains: Boolean(s && !s.isRest),
-      done: s?.status === "completed",
       isToday: date === TODAY,
       isCheckin: isoDow(d) === CHECKIN_DOW,
+      planned,
+      actual: row
+        ? {
+            name: row.session_name ?? "Session",
+            status: row.status,
+            sets: row.set_logs?.length ?? 0,
+            minutes: row.active_ms ? Math.round(Number(row.active_ms) / 60000) : null,
+            attendanceOnly: row.data_quality === "attendance_only",
+            unplanned: !row.planned_session_id,
+          }
+        : null,
     });
   }
   return out;
 })();
 
-
-/*
- * Three groups, not one flat list.
- *
- * A single list made the reader sort it themselves — and it hid a third case entirely.
- * "Missed" is a training day already past with nothing logged, which the flat list showed
- * identically to one still to come. That is the group most worth acting on, and now that
- * a session records the day it was actually done, acting on it is one tap.
- *
- * Up next leads, because this screen's job is getting from the doorway to the first set.
- * Done is history and sits last.
- */
-type Session = (typeof sessions)[number];
-
-/**
- * One day row: a label plus a body, not a details element.
- *
- * A details element cannot be opened from somewhere else on the page, and the strip chips
- * have to open the matching day — "what happens when I click one of these?" was a fair
- * question, and the answer was nothing. One hidden radio per day, with both the chip and
- * the row header as labels for it, makes the two controls open the same thing. Still no
- * JavaScript.
- */
-function dayRow(s: Session): string {
-  const missed = s.date < TODAY && s.status !== "completed" && !s.isRest;
-  return `<label class="day r-${s.date}" for="sel-${s.date}">
-      <span class="when"><b>${esc(s.dow)}</b><span>${esc(s.date.slice(5))}</span></span>
-      <span class="what">
-        <b>${esc(theme(s.name))}</b>
-        <span class="groups">
-          ${
-            s.isRest
-              ? '<span class="gp" style="background:var(--steel)">rest</span>'
-              : Object.entries(s.groups)
-                  .sort((a, b) => b[1] - a[1])
-                  .map(
-                    ([g, n]) =>
-                      `<span class="gp" style="background:${GROUP_COLOUR[g] ?? "var(--line)"}">${esc(g)} ${n}</span>`,
-                  )
-                  .join("")
-          }
-        </span>
-      </span>
-      <span class="dur">
-        ${s.isRest ? "—" : `${s.budget}m`}
-        ${
-          s.status === "completed"
-            ? `<span class="doneflag">done${s.actualMin ? ` ${s.actualMin}m` : ""}</span>`
-            : missed
-              ? '<span class="doneflag" style="color:var(--clay)">not done</span>'
-              : ""
-        }
-      </span>
-    </label>
-    <div class="dbody b-${s.date}">
-      <p class="why2">${esc(subtitle(s.name) || s.headline)}</p>
-      ${
-        s.isRest
-          ? ""
-          : s.exercises
-              .map(
-                (e) => `<span class="ex">
-        <span class="bar" style="background:${GROUP_COLOUR[e.group] ?? "var(--line)"}"></span>
-        <span>
-          <b>${esc(e.name)}</b>
-          <span class="sub">${e.sets} × ${esc(e.reps)} · rest ${e.rest}s${
-            e.tag ? ` · ${esc(e.tag)}` : ""
-          }</span>
-        </span>
-        <span class="w">${e.weight === null ? "find it" : `${e.weight}`}</span>
-      </span>`,
-              )
-              .join("\n      ")
-      }
-      ${
-        s.isRest
-          ? ""
-          : `<div class="acts">
-        ${
-          s.status === "completed"
-            ? `<a class="act" href="#">See the recap${
-                s.actualDate && s.actualDate !== s.date
-                  ? ` · done ${esc(s.actualDate.slice(5))}`
-                  : ""
-              }</a>`
-            : `<a class="act primary" href="#">Do this today</a>
-               <a class="act" href="#">Open ${esc(s.dow)}</a>`
-        }
-      </div>
-      ${
-        s.status !== "completed"
-          ? `<p class="flag">Starting it today files it under today, not ${esc(
-              s.dow,
-            )} — the prescription stays as written and the session records when you actually did it.</p>`
-          : ""
-      }`
-      }
-    </div>`;
+/** Pip colour by what the day actually is, which is five states rather than two. */
+function pipFor(c: DayCell): { colour: string; title: string } {
+  if (c.actual?.status === "completed" && !c.actual.attendanceOnly) {
+    return { colour: "var(--moss)", title: "done" };
+  }
+  if (c.actual?.attendanceOnly) return { colour: "var(--mist)", title: "logged, no numbers" };
+  if (c.planned?.isRest) return { colour: "transparent", title: "rest" };
+  if (c.planned) return { colour: "var(--line)", title: "planned" };
+  return { colour: "transparent", title: "nothing" };
 }
+
+/** Days with anything to show, which is what the strip can open. */
+const OPENABLE = WEEK.filter((c) => c.planned || c.actual).map((c) => c.date);
+
+const TODAY_CELL = WEEK.find((c) => c.isToday) ?? null;
 
 /*
  * The check-in reminder.
@@ -289,7 +233,7 @@ function dayRow(s: Session): string {
  * early is one you learn to ignore, which is how the nutrition ask failed.
  */
 const CHECKIN = (() => {
-  const cell = STRIP.find((c) => c.isCheckin);
+  const cell = WEEK.find((c) => c.isCheckin);
   if (!cell) return null;
   const days = Math.round(
     (new Date(`${cell.date}T00:00:00Z`).getTime() - new Date(`${TODAY}T00:00:00Z`).getTime()) /
@@ -309,25 +253,122 @@ const CHECKIN = (() => {
   };
 })();
 
-/** Dates with a real session, so only those get a radio and the CSS rules for it. */
-const SELECTABLE = sessions.filter((s) => !s.isRest).map((s) => s.date);
+/**
+ * One day: a label the strip can also open, plus its body.
+ *
+ * Four shapes, because a day is not always a prescription. It can be a prescription not
+ * yet done, a prescription done, a session the plan never prescribed — this week's
+ * Wednesday — or a rest day. The previous version only handled the first two, which is
+ * why an unplanned session was invisible.
+ */
+function dayCard(c: DayCell): string {
+  const p = c.planned;
+  const a = c.actual;
+  const missed = !a && p && !p.isRest && c.date < TODAY;
+  const doneProperly = a?.status === "completed" && !a.attendanceOnly;
 
-const rest = sessions.filter((s) => s.date !== TODAY);
+  const chips = p?.isRest
+    ? '<span class="gp" style="background:var(--steel)">rest</span>'
+    : p
+      ? Object.entries(p.groups)
+          .sort((x, y) => y[1] - x[1])
+          .map(
+            ([g, n]) =>
+              `<span class="gp" style="background:${GROUP_COLOUR[g] ?? "var(--line)"}">${esc(g)} ${n}</span>`,
+          )
+          .join("")
+      : '<span class="gp" style="background:var(--mist)">unplanned</span>';
+
+  const title = p ? theme(p.name) : (a?.name ?? "—");
+
+  return `<label class="day r-${c.date}" for="sel-${c.date}">
+      <span class="when"><b>${esc(c.dow)}</b><span>${esc(c.date.slice(5))}</span></span>
+      <span class="what">
+        <b>${esc(title)}</b>
+        <span class="groups">${chips}</span>
+      </span>
+      <span class="dur">
+        ${p && !p.isRest ? `${p.budget}m` : a?.minutes ? `${a.minutes}m` : "—"}
+        ${
+          doneProperly
+            ? `<span class="doneflag">done${a.sets ? ` · ${a.sets} sets` : ""}</span>`
+            : a?.attendanceOnly
+              ? '<span class="doneflag" style="color:var(--mist)">no numbers</span>'
+              : missed
+                ? '<span class="doneflag" style="color:var(--clay)">not done</span>'
+                : ""
+        }
+      </span>
+    </label>
+    <div class="dbody b-${c.date}">
+      <p class="why2">${esc(
+        p
+          ? subtitle(p.name) || p.headline
+          : a?.attendanceOnly
+            ? "You trained, but the numbers did not get logged — it counts for consistency and not for progression."
+            : "A session the plan did not prescribe.",
+      )}</p>
+      ${
+        p && !p.isRest
+          ? p.exercises
+              .map(
+                (e) => `<span class="ex">
+        <span class="bar" style="background:${GROUP_COLOUR[e.group] ?? "var(--line)"}"></span>
+        <span>
+          <b>${esc(e.name)}</b>
+          <span class="sub">${e.sets} × ${esc(e.reps)} · rest ${e.rest}s${
+            e.tag ? ` · ${esc(e.tag)}` : ""
+          }</span>
+        </span>
+        <span class="w">${e.weight === null ? "find it" : `${e.weight}`}</span>
+      </span>`,
+              )
+              .join("\n      ")
+          : ""
+      }
+      <div class="acts">
+        ${
+          a
+            ? `<a class="act" href="#">See the recap${a.minutes ? ` · ${a.minutes} min` : ""}</a>`
+            : p?.isRest
+              ? `<a class="act" href="#">Log something else</a>`
+              : `<a class="act primary" href="#">Do this today</a>
+                 <a class="act" href="#">Open ${esc(c.dow)}</a>`
+        }
+      </div>
+      ${
+        !a && p && !p.isRest && c.date !== TODAY
+          ? `<p class="flag">Starting it today files it under today, not ${esc(
+              c.dow,
+            )} — the prescription stays as written and the session records when you actually did it.</p>`
+          : ""
+      }
+    </div>`;
+}
+
+/*
+ * Three groups over the whole calendar week.
+ *
+ * Built from WEEK rather than the plan, so a session done outside the plan lands in Done
+ * instead of vanishing. Up next leads: this screen's job is getting from the door to the
+ * first set, and history belongs at the bottom.
+ */
 const GROUPS = [
   {
     label: "Up next",
-    rows: rest.filter((s) => s.date > TODAY && s.status !== "completed"),
+    rows: WEEK.filter((c) => c.date > TODAY && c.planned && !c.actual),
   },
   {
     label: "Missed — still doable today",
-    rows: rest.filter((s) => s.date < TODAY && s.status !== "completed" && !s.isRest),
+    rows: WEEK.filter(
+      (c) => c.date < TODAY && c.planned && !c.planned.isRest && !c.actual,
+    ),
   },
   {
     label: "Done this week",
-    rows: rest.filter((s) => s.status === "completed"),
+    rows: WEEK.filter((c) => c.date !== TODAY && c.actual),
   },
 ];
-
 
 const html = `<title>Lift</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -354,19 +395,18 @@ const html = `<title>Lift</title>
            text-transform:uppercase;color:var(--steel)}
 
   /* ---- week strip: the whole week in one glance, no scrolling ---- */
-  /* Columns match the days the plan actually covers: this one is a four-day mid-week
-     replan, and a fixed seven would squeeze it into the left half of the screen. */
-  .strip{display:grid;grid-template-columns:repeat(${STRIP.length},1fr);gap:4px;margin-top:16px}
+  .strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:16px}
   .d{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 0 6px;
      border-radius:10px;border:1px solid transparent;background:var(--surface);
      text-decoration:none;color:inherit}
   .d.today{border-color:var(--sage);background:var(--surface-2)}
-  .d.off{background:transparent}
+  /* Nothing planned and nothing logged: present in the week, not pretending to be a card. */
+  .d.empty{background:transparent;opacity:.55}
   .dl{font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
       color:var(--steel)}
   .dd{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
-  .pip{width:16px;height:3px;border-radius:2px;background:var(--line)}
-  .pip.done{background:var(--moss)}
+  /* Colour is set inline from pipFor(), which has five states, not two. */
+  .pip{width:16px;height:3px;border-radius:2px}
   /* Check-in day: a ring rather than another colour, so it reads as a different kind of
      thing from a training day rather than a fourth training state. */
   .d.checkin{box-shadow:inset 0 0 0 1px var(--clay)}
@@ -394,6 +434,8 @@ const html = `<title>Lift</title>
       padding:13px;text-align:center;font-size:13.5px;font-weight:700;
       letter-spacing:.1em;text-transform:uppercase;text-decoration:none}
 
+  /* The rest-day hero. Cannot be seen in a snapshot generated on a training day; worth
+     regenerating on a Saturday before this gets built. */
   .rest{margin-top:14px;border:1px solid var(--line);border-radius:18px;
         background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:8px}
   .rest h1{margin:0;font-size:24px;line-height:1;letter-spacing:-.02em;
@@ -408,7 +450,7 @@ const html = `<title>Lift</title>
             border:1px solid var(--line);border-radius:14px;margin-bottom:6px}
   .dbody{display:none;background:var(--surface);border:1px solid var(--sage);
          border-top:0;border-radius:0 0 14px 14px;margin:-12px 0 6px;padding:11px 13px 13px}
-  ${SELECTABLE.map(
+  ${OPENABLE.map(
     (d) =>
       `.wrap:has(#sel-${d}:checked) .r-${d}{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}\n` +
       `  .wrap:has(#sel-${d}:checked) .b-${d}{display:block}\n` +
@@ -454,7 +496,7 @@ const html = `<title>Lift</title>
     One hidden radio per day with a session. Both the strip chip and the day row are
     labels for it, so tapping either opens that day — which is what the strip was missing.
   -->
-  ${SELECTABLE.map(
+  ${OPENABLE.map(
     (d) => `<input type="radio" name="day" id="sel-${d}" class="dsel">`,
   ).join("\n  ")}
 
@@ -468,21 +510,21 @@ const html = `<title>Lift</title>
     coloured pip for a training day, green once it is done, today outlined.
   -->
   <div class="strip">
-    ${STRIP.map((c) =>
-      c.trains
+    ${WEEK.map((c) => {
+      const pip = pipFor(c);
+      const open = Boolean(c.planned || c.actual);
+      const inner = `
+      <span class="dl">${esc(c.dow)}</span>
+      <span class="dd">${esc(c.date.slice(8))}</span>
+      <span class="pip" style="background:${pip.colour}" title="${esc(pip.title)}"></span>`;
+      return open
         ? `<label class="d c-${c.date}${c.isToday ? " today" : ""}${
             c.isCheckin ? " checkin" : ""
-          }" for="sel-${c.date}">
-      <span class="dl">${esc(c.dow)}</span>
-      <span class="dd">${esc(c.date.slice(8))}</span>
-      <span class="pip${c.done ? " done" : ""}"></span>
+          }" for="sel-${c.date}">${inner}
     </label>`
-        : `<span class="d off${c.isToday ? " today" : ""}${c.isCheckin ? " checkin" : ""}">
-      <span class="dl">${esc(c.dow)}</span>
-      <span class="dd">${esc(c.date.slice(8))}</span>
-      <span class="pip" style="background:transparent"></span>
-    </span>`,
-    ).join("\n    ")}
+        : `<span class="d empty${c.isToday ? " today" : ""}${c.isCheckin ? " checkin" : ""}">${inner}
+    </span>`;
+    }).join("\n    ")}
   </div>
 
   ${CHECKIN
@@ -496,21 +538,21 @@ const html = `<title>Lift</title>
     : ""}
 
   ${
-    todaySession && !todaySession.isRest
+    TODAY_CELL?.planned && !TODAY_CELL.planned.isRest
       ? `<div class="hero">
-    <span class="tag">${esc(todaySession.dow)} · today${
-      todaySession.status === "completed" ? " · done" : ""
+    <span class="tag">${esc(TODAY_CELL.dow)} · today${
+      TODAY_CELL.actual?.status === "completed" ? " · done" : ""
     }</span>
-    <h1>${esc(theme(todaySession.name))}</h1>
+    <h1>${esc(theme(TODAY_CELL.planned.name))}</h1>
     <span class="meta">
-      <span>${esc(groupLabel(todaySession.groups))}</span>
-      <span>${todaySession.budget} min</span>
-      <span>${todaySession.exercises.length} lifts</span>
+      <span>${esc(groupLabel(TODAY_CELL.planned.groups))}</span>
+      <span>${TODAY_CELL.planned.budget} min</span>
+      <span>${TODAY_CELL.planned.exercises.length} lifts</span>
     </span>
-    <p class="why">${esc(subtitle(todaySession.name) || todaySession.headline)}</p>
+    <p class="why">${esc(subtitle(TODAY_CELL.planned.name) || TODAY_CELL.planned.headline)}</p>
     <a class="go" href="#">${
-      todaySession.status === "completed"
-        ? `See the recap · ${todaySession.actualMin ?? "?"} min`
+      TODAY_CELL.actual?.status === "completed"
+        ? `See the recap · ${TODAY_CELL.actual.minutes ?? "?"} min`
         : "Start"
     }</a>
   </div>`
@@ -529,7 +571,7 @@ const html = `<title>Lift</title>
       (g) => `<h2>${esc(g.label)}${
         g.rows.length > 1 ? ` <span style="color:var(--line)">${g.rows.length}</span>` : ""
       }</h2>
-  ${g.rows.map(dayRow).join("\n  ")}`,
+  ${g.rows.map(dayCard).join("\n  ")}`,
     )
     .join("\n\n  ")}
     })
