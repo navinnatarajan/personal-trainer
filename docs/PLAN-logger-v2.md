@@ -441,3 +441,46 @@ the page on "Rest" gives the reader nothing to act on. Today that is Sunday, Leg
   starting point when it is.
 - A coloured top-bar variant. Offered and not generated, which was called out fairly, and
   then dropped.
+
+## Review round 5 — one detail card, not two
+
+**"When I click on the days, the hero card doesn't update — shouldn't it?"** It should, and
+the fact that it did not was a design flaw rather than a missing wire.
+
+The screen had **two detail surfaces at once**: a hero pinned to today, and day rows that
+expanded in place further down. Selecting Sunday expanded Sunday while the hero still
+showed Friday, so the page presented two different days as though both were current. That
+is confusing in exactly the way described, and no amount of polish fixes it while both
+exist.
+
+So the hero *is* the selection. One card below the strip, driven by the chips, starting on
+today. It renders sage when the selected day is today and as a bordered surface card
+otherwise — today keeps its prominence without being a special case the rest of the
+interface has to work around.
+
+The week lists below became navigation: one line each, no inline expansion, and tapping a
+row moves the same card. Today is in the lists now too, since the hero no longer belongs to
+it specifically.
+
+Four card shapes, all now visible in one snapshot:
+
+| day | card |
+|---|---|
+| Mon 30 | *Nothing scheduled* — past, nothing planned or logged |
+| Wed 02 | *Gym - session 1 back* — a session the plan never prescribed |
+| Fri 04 | *Upper* — today, sage, done in 42 min |
+| Sat 05 | *Rest day* — dashed border, no exercise list |
+| Sun 06 | *Lower + Back Width* — upcoming, with "Do this today" |
+
+**A happy side effect:** the rest-day card can finally be seen without waiting for
+Saturday. It was previously a branch that only rendered when the snapshot happened to be
+generated on a rest day, which is why it sat unreviewed for four rounds.
+
+### Verification
+
+Four sets checked against each other rather than eyeballed: seven radios, seven cards,
+seven rows, seven chips, and nothing orphaned in any direction. That check exists because
+an earlier round shipped a chip whose radio had no card behind it.
+
+Dead CSS from the restructure removed in the same pass — the old rest-day hero, the row
+body text, and an unused button variant.

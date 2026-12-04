@@ -53,26 +53,36 @@
             padding:6px 11px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;
             text-transform:uppercase;color:var(--clay);white-space:nowrap}
 
-  /* ---- today ---- */
-  .hero{margin-top:14px;border-radius:18px;background:var(--sage);color:var(--ink);
-        padding:16px 16px 14px;display:flex;flex-direction:column;gap:10px}
-  .hero .tag{font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.14em;
-             text-transform:uppercase;color:rgba(12,16,20,.55)}
-  .hero h1{margin:0;font-size:27px;line-height:1.02;letter-spacing:-.03em;
+  /* ---- the one detail card ---- */
+  .hero,.focus{display:none;margin-top:14px;border-radius:18px;padding:16px 16px 14px;
+               flex-direction:column;gap:10px}
+  .hero{background:var(--sage);color:var(--ink)}
+  .focus{background:var(--surface);border:1px solid var(--line);color:var(--bone)}
+  /* A free or rest day is not a workout: smaller heading, no exercise list to anchor it. */
+  .hero.bare h1,.focus.bare h1{font-size:22px}
+  .focus.bare{border-style:dashed}
+  .hero .tag,.focus .tag{font-family:var(--mono);font-size:9.5px;font-weight:700;
+             letter-spacing:.14em;text-transform:uppercase}
+  .hero .tag{color:rgba(12,16,20,.55)}
+  .focus .tag{color:var(--steel)}
+  .hero h1,.focus h1{margin:0;font-size:27px;line-height:1.02;letter-spacing:-.03em;
            text-transform:uppercase;font-weight:600}
   .hero .why{font-size:13px;line-height:1.4;color:rgba(12,16,20,.78)}
-  .hero .meta{display:flex;gap:12px;font-family:var(--mono);font-size:10.5px;
-              letter-spacing:.06em;text-transform:uppercase;color:rgba(12,16,20,.6)}
-  .go{display:block;border-radius:999px;background:var(--ink);color:var(--sage);
-      padding:13px;text-align:center;font-size:13.5px;font-weight:700;
-      letter-spacing:.1em;text-transform:uppercase;text-decoration:none}
-
-  /* The rest-day hero. Cannot be seen in a snapshot generated on a training day; worth
-     regenerating on a Saturday before this gets built. */
-  .rest{margin-top:14px;border:1px solid var(--line);border-radius:18px;
-        background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:8px}
-  .rest h1{margin:0;font-size:24px;line-height:1;letter-spacing:-.02em;
-           text-transform:uppercase;font-weight:600;color:var(--bone)}
+  .focus .why{font-size:13px;line-height:1.4;color:var(--muted)}
+  .hero .meta,.focus .meta{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--mono);
+              font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+  .hero .meta{color:rgba(12,16,20,.6)}
+  .focus .meta{color:var(--steel)}
+  .exlist{display:flex;flex-direction:column;gap:0}
+  .hero .exlist .ex{border-bottom-color:rgba(12,16,20,.12)}
+  .hero .ex .sub,.hero .dur{color:rgba(12,16,20,.6)}
+  .go{display:block;border-radius:999px;padding:13px;text-align:center;
+      font-size:13.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+      text-decoration:none}
+  .hero .go{background:var(--ink);color:var(--sage)}
+  .focus .go{background:var(--sage);color:var(--ink)}
+  .hero .flag{border-left-color:rgba(12,16,20,.3);color:rgba(12,16,20,.7)}
+  .hero .act{border-color:rgba(12,16,20,.25);color:rgba(12,16,20,.75)}
 
   /* ---- the rest of the week, one line each until tapped ---- */
   h2{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.16em;
@@ -81,25 +91,26 @@
   label.day{display:grid;grid-template-columns:38px 1fr auto;gap:11px;align-items:center;
             padding:11px 13px;cursor:pointer;background:var(--surface);
             border:1px solid var(--line);border-radius:14px;margin-bottom:6px}
-  .dbody{display:none;background:var(--surface);border:1px solid var(--sage);
-         border-top:0;border-radius:0 0 14px 14px;margin:-12px 0 6px;padding:11px 13px 13px}
-  .wrap:has(#sel-2026-11-30:checked) .r-2026-11-30{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
-  .wrap:has(#sel-2026-11-30:checked) .b-2026-11-30{display:block}
+  .wrap:has(#sel-2026-11-30:checked) .card-2026-11-30{display:flex}
+  .wrap:has(#sel-2026-11-30:checked) .r-2026-11-30{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-11-30:checked) .c-2026-11-30{border-color:var(--sage);background:var(--surface-2)}
-  .wrap:has(#sel-2026-12-01:checked) .r-2026-12-01{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
-  .wrap:has(#sel-2026-12-01:checked) .b-2026-12-01{display:block}
+  .wrap:has(#sel-2026-12-01:checked) .card-2026-12-01{display:flex}
+  .wrap:has(#sel-2026-12-01:checked) .r-2026-12-01{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-01:checked) .c-2026-12-01{border-color:var(--sage);background:var(--surface-2)}
-  .wrap:has(#sel-2026-12-02:checked) .r-2026-12-02{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
-  .wrap:has(#sel-2026-12-02:checked) .b-2026-12-02{display:block}
+  .wrap:has(#sel-2026-12-02:checked) .card-2026-12-02{display:flex}
+  .wrap:has(#sel-2026-12-02:checked) .r-2026-12-02{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-02:checked) .c-2026-12-02{border-color:var(--sage);background:var(--surface-2)}
-  .wrap:has(#sel-2026-12-03:checked) .r-2026-12-03{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
-  .wrap:has(#sel-2026-12-03:checked) .b-2026-12-03{display:block}
+  .wrap:has(#sel-2026-12-03:checked) .card-2026-12-03{display:flex}
+  .wrap:has(#sel-2026-12-03:checked) .r-2026-12-03{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-03:checked) .c-2026-12-03{border-color:var(--sage);background:var(--surface-2)}
-  .wrap:has(#sel-2026-12-05:checked) .r-2026-12-05{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
-  .wrap:has(#sel-2026-12-05:checked) .b-2026-12-05{display:block}
+  .wrap:has(#sel-2026-12-04:checked) .card-2026-12-04{display:flex}
+  .wrap:has(#sel-2026-12-04:checked) .r-2026-12-04{border-color:var(--sage);background:var(--surface-2)}
+  .wrap:has(#sel-2026-12-04:checked) .c-2026-12-04{border-color:var(--sage);background:var(--surface-2)}
+  .wrap:has(#sel-2026-12-05:checked) .card-2026-12-05{display:flex}
+  .wrap:has(#sel-2026-12-05:checked) .r-2026-12-05{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-05:checked) .c-2026-12-05{border-color:var(--sage);background:var(--surface-2)}
-  .wrap:has(#sel-2026-12-06:checked) .r-2026-12-06{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}
-  .wrap:has(#sel-2026-12-06:checked) .b-2026-12-06{display:block}
+  .wrap:has(#sel-2026-12-06:checked) .card-2026-12-06{display:flex}
+  .wrap:has(#sel-2026-12-06:checked) .r-2026-12-06{border-color:var(--sage);background:var(--surface-2)}
   .wrap:has(#sel-2026-12-06:checked) .c-2026-12-06{border-color:var(--sage);background:var(--surface-2)}
   .when{display:flex;flex-direction:column;gap:1px}
   .when b{font-family:var(--mono);font-size:12px;font-weight:600;line-height:1}
@@ -112,7 +123,6 @@
   .doneflag{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;
             color:var(--moss)}
 
-  .why2{font-size:12.5px;line-height:1.45;color:var(--muted);margin:0 0 10px}
   .ex{display:grid;grid-template-columns:3px 1fr auto;gap:9px;align-items:baseline;
       padding:7px 0;border-bottom:1px solid var(--line-soft)}
   .ex:last-of-type{border-bottom:0}
@@ -124,7 +134,6 @@
   .act{flex:1;border:1px solid var(--line);border-radius:999px;padding:10px;
        text-align:center;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;
        text-transform:uppercase;color:var(--muted);text-decoration:none}
-  .act.primary{border-color:var(--sage);color:var(--sage)}
   .flag{margin-top:9px;border-left:2px solid var(--clay);padding-left:9px;
         font-size:12px;line-height:1.4;color:var(--muted)}
   .weeknote{margin-top:22px;border:1px solid var(--line);border-radius:14px;
@@ -145,8 +154,9 @@
   <input type="radio" name="day" id="sel-2026-12-01" class="dsel">
   <input type="radio" name="day" id="sel-2026-12-02" class="dsel">
   <input type="radio" name="day" id="sel-2026-12-03" class="dsel">
+  <input type="radio" name="day" id="sel-2026-12-04" class="dsel" checked>
   <input type="radio" name="day" id="sel-2026-12-05" class="dsel">
-  <input type="radio" name="day" id="sel-2026-12-06" class="dsel" checked>
+  <input type="radio" name="day" id="sel-2026-12-06" class="dsel">
 
   <header>
     <span class="eyebrow">Navin</span>
@@ -202,16 +212,198 @@
     </span>
   </div>
 
-  <div class="hero">
-    <span class="tag">Fri · today · done</span>
+  <!--
+    One detail card. Seven are rendered, one is shown, and which one is decided by the
+    strip. Replaces a hero pinned to today sitting above rows that expanded a different
+    day — two surfaces claiming to be the current view at the same time.
+  -->
+  <div class="card-2026-11-30 focus bare">
+    <span class="tag">Mon · past</span>
+    <h1>Nothing scheduled</h1>
+    <p class="why">No session was planned and none was logged. If you trained anyway it can still be added.</p>
+    <div class="acts">
+      <a class="act" href="#">Log a session</a>
+      <a class="act" href="#">Log sport or a walk</a>
+    </div>
+  </div>
+  <div class="card-2026-12-01 focus bare">
+    <span class="tag">Tue · past</span>
+    <h1>Nothing scheduled</h1>
+    <p class="why">No session was planned and none was logged. If you trained anyway it can still be added.</p>
+    <div class="acts">
+      <a class="act" href="#">Log a session</a>
+      <a class="act" href="#">Log sport or a walk</a>
+    </div>
+  </div>
+  <div class="card-2026-12-02 focus">
+    <span class="tag">Wed · past</span>
+    <h1>Gym - session 1 back</h1>
+    <span class="meta">
+      <span>unplanned</span>
+      
+      
+      
+    </span>
+    <p class="why">You trained, but the numbers did not get logged — it counts for consistency, not progression.</p>
+    
+    <a class="go" href="#">See the recap</a>
+    
+  </div>
+  <div class="card-2026-12-03 focus">
+    <span class="tag">Thu · past · done in 29 min</span>
+    <h1>Full Body</h1>
+    <span class="meta">
+      <span>Chest · Back · Legs · Shoulders</span>
+      <span>30 min</span>
+      <span>4 lifts</span>
+      <span>6 sets logged</span>
+    </span>
+    <p class="why">return from illness</p>
+    <div class="exlist"><span class="ex">
+        <span class="bar" style="background:var(--mist)"></span>
+        <span>
+          <b>Incline Press (Hammer)</b>
+          <span class="sub">3 × 10 per set · rest 90s · compound</span>
+        </span>
+        <span class="w">45</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--mist)"></span>
+        <span>
+          <b>Wide Grip Lat Pulldown</b>
+          <span class="sub">3 × 10 per set · rest 90s · compound</span>
+        </span>
+        <span class="w">140</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--clay)"></span>
+        <span>
+          <b>Leg Press</b>
+          <span class="sub">3 × 10 per set · rest 90s · compound</span>
+        </span>
+        <span class="w">275</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--sage)"></span>
+        <span>
+          <b>Lateral Raise</b>
+          <span class="sub">3 × 10 per set · rest 60s · accessory</span>
+        </span>
+        <span class="w">22.5</span>
+      </span></div>
+    <a class="go" href="#">See the recap</a>
+    
+  </div>
+  <div class="card-2026-12-04 hero">
+    <span class="tag">today · done in 42 min</span>
     <h1>Upper</h1>
     <span class="meta">
       <span>Chest · Back · Shoulders · Triceps</span>
       <span>30 min</span>
       <span>4 lifts</span>
+      <span>9 sets logged</span>
     </span>
     <p class="why">Incline Bench (BB) at 130 — first, fresh, no leg work in front of it</p>
-    <a class="go" href="#">See the recap · 42 min</a>
+    <div class="exlist"><span class="ex">
+        <span class="bar" style="background:var(--mist)"></span>
+        <span>
+          <b>Incline Bench (BB)</b>
+          <span class="sub">3 × 8 per set · rest 105s · compound</span>
+        </span>
+        <span class="w">130</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--mist)"></span>
+        <span>
+          <b>Cable Row</b>
+          <span class="sub">3 × 10 per set · rest 90s · compound</span>
+        </span>
+        <span class="w">120</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--sage)"></span>
+        <span>
+          <b>Lateral Raise</b>
+          <span class="sub">3 × 12 per set · rest 60s · accessory</span>
+        </span>
+        <span class="w">22.5</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--moss)"></span>
+        <span>
+          <b>Tricep Extension (Machine)</b>
+          <span class="sub">2 × 12 per set · rest 60s · accessory</span>
+        </span>
+        <span class="w">72.5</span>
+      </span></div>
+    <a class="go" href="#">See the recap</a>
+    
+  </div>
+  <div class="card-2026-12-05 focus bare">
+    <span class="tag">Sat · upcoming · rest</span>
+    <h1>Rest day</h1>
+    <p class="why">Rest day — deliberate, not a missed session</p>
+    <div class="acts">
+      <a class="act" href="#">Log sport or a walk</a>
+      <a class="act" href="#">Pull a session forward</a>
+    </div>
+  </div>
+  <div class="card-2026-12-06 focus">
+    <span class="tag">Sun · upcoming</span>
+    <h1>Lower + Back Width</h1>
+    <span class="meta">
+      <span>Legs · Shoulders · Back · Core</span>
+      <span>60 min</span>
+      <span>7 lifts</span>
+      
+    </span>
+    <p class="why">Leg Press at 275 — the full four sets, now that you've had a rest day</p>
+    <div class="exlist"><span class="ex">
+        <span class="bar" style="background:var(--clay)"></span>
+        <span>
+          <b>Leg Press</b>
+          <span class="sub">4 × 12 per set · rest 120s · compound</span>
+        </span>
+        <span class="w">275</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--mist)"></span>
+        <span>
+          <b>Mag Grip Pulldown</b>
+          <span class="sub">3 × 10 per set · rest 90s · compound</span>
+        </span>
+        <span class="w">120</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--clay)"></span>
+        <span>
+          <b>Leg Extension</b>
+          <span class="sub">3 × 12 per set · rest 75s · accessory</span>
+        </span>
+        <span class="w">117.5</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--clay)"></span>
+        <span>
+          <b>Leg Curl</b>
+          <span class="sub">3 × 12 per set · rest 75s · accessory</span>
+        </span>
+        <span class="w">72.5</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--sage)"></span>
+        <span>
+          <b>Rear Delt Fly</b>
+          <span class="sub">3 × 12 per set · rest 60s · accessory</span>
+        </span>
+        <span class="w">17.5</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--sage)"></span>
+        <span>
+          <b>Face Pull</b>
+          <span class="sub">3 × 12 per set · rest 60s · accessory</span>
+        </span>
+        <span class="w">35</span>
+      </span><span class="ex">
+        <span class="bar" style="background:var(--steel)"></span>
+        <span>
+          <b>Plank</b>
+          <span class="sub">3 × 40 seconds per set · rest 45s · core</span>
+        </span>
+        <span class="w">find it</span>
+      </span></div>
+    <a class="go" href="#">Do this today</a>
+    <p class="flag">Files under today, not Sun — the prescription stays as written and the session records when you actually did it.</p>
   </div>
 
   <h2>Up next <span style="color:var(--line)">2</span></h2>
@@ -226,14 +418,6 @@
         
       </span>
     </label>
-    <div class="dbody b-2026-12-05">
-      <p class="why2">Rest day — deliberate, not a missed session</p>
-      
-      <div class="acts">
-        <a class="act" href="#">Log something else</a>
-      </div>
-      
-    </div>
   <label class="day r-2026-12-06" for="sel-2026-12-06">
       <span class="when"><b>Sun</b><span>12-06</span></span>
       <span class="what">
@@ -245,72 +429,8 @@
         
       </span>
     </label>
-    <div class="dbody b-2026-12-06">
-      <p class="why2">Leg Press at 275 — the full four sets, now that you've had a rest day</p>
-      <span class="ex">
-        <span class="bar" style="background:var(--clay)"></span>
-        <span>
-          <b>Leg Press</b>
-          <span class="sub">4 × 12 per set · rest 120s · compound</span>
-        </span>
-        <span class="w">275</span>
-      </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--mist)"></span>
-        <span>
-          <b>Mag Grip Pulldown</b>
-          <span class="sub">3 × 10 per set · rest 90s · compound</span>
-        </span>
-        <span class="w">120</span>
-      </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--clay)"></span>
-        <span>
-          <b>Leg Extension</b>
-          <span class="sub">3 × 12 per set · rest 75s · accessory</span>
-        </span>
-        <span class="w">117.5</span>
-      </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--clay)"></span>
-        <span>
-          <b>Leg Curl</b>
-          <span class="sub">3 × 12 per set · rest 75s · accessory</span>
-        </span>
-        <span class="w">72.5</span>
-      </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--sage)"></span>
-        <span>
-          <b>Rear Delt Fly</b>
-          <span class="sub">3 × 12 per set · rest 60s · accessory</span>
-        </span>
-        <span class="w">17.5</span>
-      </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--sage)"></span>
-        <span>
-          <b>Face Pull</b>
-          <span class="sub">3 × 12 per set · rest 60s · accessory</span>
-        </span>
-        <span class="w">35</span>
-      </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--steel)"></span>
-        <span>
-          <b>Plank</b>
-          <span class="sub">3 × 40 seconds per set · rest 45s · core</span>
-        </span>
-        <span class="w">find it</span>
-      </span>
-      <div class="acts">
-        <a class="act primary" href="#">Do this today</a>
-                 <a class="act" href="#">Open Sun</a>
-      </div>
-      <p class="flag">Starting it today files it under today, not Sun — the prescription stays as written and the session records when you actually did it.</p>
-    </div>
 
-  <h2>Done this week <span style="color:var(--line)">2</span></h2>
+  <h2>Done this week <span style="color:var(--line)">3</span></h2>
   <label class="day r-2026-12-02" for="sel-2026-12-02">
       <span class="when"><b>Wed</b><span>12-02</span></span>
       <span class="what">
@@ -322,14 +442,6 @@
         <span class="doneflag" style="color:var(--mist)">no numbers</span>
       </span>
     </label>
-    <div class="dbody b-2026-12-02">
-      <p class="why2">You trained, but the numbers did not get logged — it counts for consistency and not for progression.</p>
-      
-      <div class="acts">
-        <a class="act" href="#">See the recap</a>
-      </div>
-      
-    </div>
   <label class="day r-2026-12-03" for="sel-2026-12-03">
       <span class="when"><b>Thu</b><span>12-03</span></span>
       <span class="what">
@@ -338,48 +450,20 @@
       </span>
       <span class="dur">
         30m
-        <span class="doneflag">done · 6 sets</span>
+        <span class="doneflag">done</span>
       </span>
     </label>
-    <div class="dbody b-2026-12-03">
-      <p class="why2">return from illness</p>
-      <span class="ex">
-        <span class="bar" style="background:var(--mist)"></span>
-        <span>
-          <b>Incline Press (Hammer)</b>
-          <span class="sub">3 × 10 per set · rest 90s · compound</span>
-        </span>
-        <span class="w">45</span>
+  <label class="day r-2026-12-04" for="sel-2026-12-04">
+      <span class="when"><b>Fri</b><span>12-04</span></span>
+      <span class="what">
+        <b>Upper</b>
+        <span class="groups"><span class="gp" style="background:var(--mist)">Chest 1</span><span class="gp" style="background:var(--mist)">Back 1</span><span class="gp" style="background:var(--sage)">Shoulders 1</span><span class="gp" style="background:var(--moss)">Triceps 1</span></span>
       </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--mist)"></span>
-        <span>
-          <b>Wide Grip Lat Pulldown</b>
-          <span class="sub">3 × 10 per set · rest 90s · compound</span>
-        </span>
-        <span class="w">140</span>
+      <span class="dur">
+        30m
+        <span class="doneflag">done</span>
       </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--clay)"></span>
-        <span>
-          <b>Leg Press</b>
-          <span class="sub">3 × 10 per set · rest 90s · compound</span>
-        </span>
-        <span class="w">275</span>
-      </span>
-      <span class="ex">
-        <span class="bar" style="background:var(--sage)"></span>
-        <span>
-          <b>Lateral Raise</b>
-          <span class="sub">3 × 10 per set · rest 60s · accessory</span>
-        </span>
-        <span class="w">22.5</span>
-      </span>
-      <div class="acts">
-        <a class="act" href="#">See the recap · 29 min</a>
-      </div>
-      
-    </div>
+    </label>
 
   <h2>Free days <span style="color:var(--line)">2</span></h2>
   <label class="day r-2026-11-30" for="sel-2026-11-30">
@@ -388,30 +472,22 @@
         <b style="color:var(--muted)">Nothing scheduled</b>
         <span class="groups"><span class="gp" style="background:var(--line);color:var(--muted)">free</span></span>
       </span>
-      <span class="dur">—</span>
+      <span class="dur">
+        —
+        
+      </span>
     </label>
-    <div class="dbody b-2026-11-30">
-      <p class="why2">No session was planned and none was logged. If you trained anyway, it can still be added.</p>
-      <div class="acts">
-        <a class="act" href="#">Log a session</a>
-        <a class="act" href="#">Log sport or a walk</a>
-      </div>
-    </div>
   <label class="day r-2026-12-01" for="sel-2026-12-01">
       <span class="when"><b>Tue</b><span>12-01</span></span>
       <span class="what">
         <b style="color:var(--muted)">Nothing scheduled</b>
         <span class="groups"><span class="gp" style="background:var(--line);color:var(--muted)">free</span></span>
       </span>
-      <span class="dur">—</span>
+      <span class="dur">
+        —
+        
+      </span>
     </label>
-    <div class="dbody b-2026-12-01">
-      <p class="why2">No session was planned and none was logged. If you trained anyway, it can still be added.</p>
-      <div class="acts">
-        <a class="act" href="#">Log a session</a>
-        <a class="act" href="#">Log sport or a walk</a>
-      </div>
-    </div>
     })
     .join("
   ")}

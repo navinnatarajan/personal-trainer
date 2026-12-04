@@ -230,26 +230,23 @@ function pipFor(c: DayCell): { colour: string; title: string } {
  * It also answers an older request directly: a day with no session should still have
  * something to log, which is where an unplanned session or an activity goes.
  */
-const OPENABLE = WEEK.filter((c) => !c.isToday).map((c) => c.date);
-
 /*
- * Today is excluded, because today is the hero at the top of the page — in full, already
- * expanded, outlined in sage. Its chip reads as the current day rather than as something
- * to open, and giving it a radio with no card behind it would be a chip that does nothing
- * when pressed, which is the bug this change exists to remove.
+ * Every day is selectable, and there is exactly ONE detail card.
  *
- * The day that opens by default is the next one still to do, so the page always lands with
- * something expanded and the first thing expanded is the next thing to act on.
+ * The previous version had two detail surfaces at once: a hero fixed to today, and day
+ * rows that expanded in place lower down. Selecting Sunday expanded Sunday while the hero
+ * still showed Friday, so the screen presented two different days as though both were
+ * current. Fairly called confusing.
+ *
+ * So the hero IS the selected day. One card under the strip, driven by the chips, starting
+ * on today — which keeps today prominent without making it a special case the rest of the
+ * interface has to work around. The lists below become navigation: one line each, and
+ * tapping one moves the same card instead of opening a second copy of the information.
  */
-const DEFAULT_OPEN =
-  // The next day with actual training on it. A rest day is the next day with a
-  // prescription, and opening the page on "Rest" tells the reader nothing to act on.
-  WEEK.find((c) => c.date > TODAY && c.planned && !c.planned.isRest && !c.actual)?.date ??
-  WEEK.find((c) => c.date > TODAY && c.planned && !c.actual)?.date ??
-  WEEK.filter((c) => !c.isToday).at(-1)?.date ??
-  null;
+const OPENABLE = WEEK.map((c) => c.date);
 
 const TODAY_CELL = WEEK.find((c) => c.isToday) ?? null;
+const DEFAULT_OPEN = TODAY_CELL?.date ?? WEEK[0].date;
 
 /*
  * The check-in reminder.
@@ -305,37 +302,118 @@ const CHECKIN = (() => {
  * Wednesday — or a rest day. The previous version only handled the first two, which is
  * why an unplanned session was invisible.
  */
-function dayCard(c: DayCell): string {
+/**
+ * The one detail card, rendered once per day with only the selected one visible.
+ *
+ * Sage when the day is today, so today keeps its prominence without the layout having to
+ * special-case it. Four shapes, because a day is not always a prescription: planned and
+ * not done, planned and done, a session the plan never prescribed, or nothing at all.
+ */
+function focusCard(c: DayCell): string {
   const p = c.planned;
   const a = c.actual;
-
-  // Nothing prescribed and nothing logged. Says so, and offers the two things that could
-  // go here — which is also the answer to "a rest day should still have something to do".
-  if (!p && !a) {
-    const past = c.date < TODAY;
-    return `<label class="day r-${c.date}" for="sel-${c.date}">
-      <span class="when"><b>${esc(c.dow)}</b><span>${esc(c.date.slice(5))}</span></span>
-      <span class="what">
-        <b style="color:var(--muted)">Nothing scheduled</b>
-        <span class="groups"><span class="gp" style="background:var(--line);color:var(--muted)">free</span></span>
-      </span>
-      <span class="dur">—</span>
-    </label>
-    <div class="dbody b-${c.date}">
-      <p class="why2">${
-        past
-          ? "No session was planned and none was logged. If you trained anyway, it can still be added."
-          : "No session planned. The week has four training days; this is not one of them."
-      }</p>
-      <div class="acts">
-        <a class="act" href="#">Log a session</a>
-        <a class="act" href="#">Log sport or a walk</a>
-      </div>
-    </div>`;
-  }
+  const done = a?.status === "completed" && !a.attendanceOnly;
   const missed = !a && p && !p.isRest && c.date < TODAY;
-  const doneProperly = a?.status === "completed" && !a.attendanceOnly;
+  const tone = c.isToday ? "hero" : "focus";
 
+  const when = c.isToday
+    ? "today"
+    : c.date < TODAY
+      ? `${esc(c.dow)} · past`
+      : `${esc(c.dow)} · upcoming`;
+
+  // Nothing prescribed, nothing logged.
+  if (!p && !a) {
+    return `<div class="card-${c.date} ${tone} bare">
+    <span class="tag">${when}</span>
+    <h1>Nothing scheduled</h1>
+    <p class="why">${
+      c.date < TODAY
+        ? "No session was planned and none was logged. If you trained anyway it can still be added."
+        : "Not a training day this week. Still a good day to log a walk or your weight."
+    }</p>
+    <div class="acts">
+      <a class="act" href="#">Log a session</a>
+      <a class="act" href="#">Log sport or a walk</a>
+    </div>
+  </div>`;
+  }
+
+  // A rest day.
+  if (p?.isRest && !a) {
+    return `<div class="card-${c.date} ${tone} bare">
+    <span class="tag">${when} · rest</span>
+    <h1>Rest day</h1>
+    <p class="why">${esc(subtitle(p.name) || p.headline)}</p>
+    <div class="acts">
+      <a class="act" href="#">Log sport or a walk</a>
+      <a class="act" href="#">Pull a session forward</a>
+    </div>
+  </div>`;
+  }
+
+  const title = p ? theme(p.name) : (a?.name ?? "Session");
+  const groups = p ? groupLabel(p.groups) : "unplanned";
+
+  return `<div class="card-${c.date} ${tone}">
+    <span class="tag">${when}${
+      done ? ` · done${a.minutes ? ` in ${a.minutes} min` : ""}` : missed ? " · not done" : ""
+    }</span>
+    <h1>${esc(title)}</h1>
+    <span class="meta">
+      <span>${esc(groups)}</span>
+      ${p && !p.isRest ? `<span>${p.budget} min</span>` : ""}
+      ${p ? `<span>${p.exercises.length} lifts</span>` : ""}
+      ${a?.sets ? `<span>${a.sets} sets logged</span>` : ""}
+    </span>
+    <p class="why">${esc(
+      p
+        ? subtitle(p.name) || p.headline
+        : a?.attendanceOnly
+          ? "You trained, but the numbers did not get logged — it counts for consistency, not progression."
+          : "A session the plan did not prescribe.",
+    )}</p>
+    ${
+      p && !p.isRest
+        ? `<div class="exlist">${p.exercises
+            .map(
+              (e) => `<span class="ex">
+        <span class="bar" style="background:${GROUP_COLOUR[e.group] ?? "var(--line)"}"></span>
+        <span>
+          <b>${esc(e.name)}</b>
+          <span class="sub">${e.sets} × ${esc(e.reps)} · rest ${e.rest}s${
+            e.tag ? ` · ${esc(e.tag)}` : ""
+          }</span>
+        </span>
+        <span class="w">${e.weight === null ? "find it" : `${e.weight}`}</span>
+      </span>`,
+            )
+            .join("")}</div>`
+        : ""
+    }
+    ${
+      a
+        ? `<a class="go" href="#">See the recap</a>`
+        : c.isToday
+          ? `<a class="go" href="#">Start</a>`
+          : `<a class="go" href="#">Do this today</a>`
+    }
+    ${
+      !a && !c.isToday && p && !p.isRest
+        ? `<p class="flag">Files under today, not ${esc(
+            c.dow,
+          )} — the prescription stays as written and the session records when you actually did it.</p>`
+        : ""
+    }
+  </div>`;
+}
+
+/** One line in the week list. Selects the focus card; carries no detail of its own. */
+function dayRow(c: DayCell): string {
+  const p = c.planned;
+  const a = c.actual;
+  const done = a?.status === "completed" && !a.attendanceOnly;
+  const missed = !a && p && !p.isRest && c.date < TODAY;
   const chips = p?.isRest
     ? '<span class="gp" style="background:var(--steel)">rest</span>'
     : p
@@ -346,21 +424,23 @@ function dayCard(c: DayCell): string {
               `<span class="gp" style="background:${GROUP_COLOUR[g] ?? "var(--line)"}">${esc(g)} ${n}</span>`,
           )
           .join("")
-      : '<span class="gp" style="background:var(--mist)">unplanned</span>';
-
-  const title = p ? theme(p.name) : (a?.name ?? "—");
+      : a
+        ? '<span class="gp" style="background:var(--mist)">unplanned</span>'
+        : '<span class="gp" style="background:var(--line);color:var(--muted)">free</span>';
 
   return `<label class="day r-${c.date}" for="sel-${c.date}">
       <span class="when"><b>${esc(c.dow)}</b><span>${esc(c.date.slice(5))}</span></span>
       <span class="what">
-        <b>${esc(title)}</b>
+        <b${!p && !a ? ' style="color:var(--muted)"' : ""}>${esc(
+          p ? theme(p.name) : (a?.name ?? "Nothing scheduled"),
+        )}</b>
         <span class="groups">${chips}</span>
       </span>
       <span class="dur">
         ${p && !p.isRest ? `${p.budget}m` : a?.minutes ? `${a.minutes}m` : "—"}
         ${
-          doneProperly
-            ? `<span class="doneflag">done${a.sets ? ` · ${a.sets} sets` : ""}</span>`
+          done
+            ? `<span class="doneflag">done</span>`
             : a?.attendanceOnly
               ? '<span class="doneflag" style="color:var(--mist)">no numbers</span>'
               : missed
@@ -368,80 +448,32 @@ function dayCard(c: DayCell): string {
                 : ""
         }
       </span>
-    </label>
-    <div class="dbody b-${c.date}">
-      <p class="why2">${esc(
-        p
-          ? subtitle(p.name) || p.headline
-          : a?.attendanceOnly
-            ? "You trained, but the numbers did not get logged — it counts for consistency and not for progression."
-            : "A session the plan did not prescribe.",
-      )}</p>
-      ${
-        p && !p.isRest
-          ? p.exercises
-              .map(
-                (e) => `<span class="ex">
-        <span class="bar" style="background:${GROUP_COLOUR[e.group] ?? "var(--line)"}"></span>
-        <span>
-          <b>${esc(e.name)}</b>
-          <span class="sub">${e.sets} × ${esc(e.reps)} · rest ${e.rest}s${
-            e.tag ? ` · ${esc(e.tag)}` : ""
-          }</span>
-        </span>
-        <span class="w">${e.weight === null ? "find it" : `${e.weight}`}</span>
-      </span>`,
-              )
-              .join("\n      ")
-          : ""
-      }
-      <div class="acts">
-        ${
-          a
-            ? `<a class="act" href="#">See the recap${a.minutes ? ` · ${a.minutes} min` : ""}</a>`
-            : p?.isRest
-              ? `<a class="act" href="#">Log something else</a>`
-              : `<a class="act primary" href="#">Do this today</a>
-                 <a class="act" href="#">Open ${esc(c.dow)}</a>`
-        }
-      </div>
-      ${
-        !a && p && !p.isRest && c.date !== TODAY
-          ? `<p class="flag">Starting it today files it under today, not ${esc(
-              c.dow,
-            )} — the prescription stays as written and the session records when you actually did it.</p>`
-          : ""
-      }
-    </div>`;
+    </label>`;
 }
 
 /*
- * Three groups over the whole calendar week.
+ * Three groups over the whole calendar week, today included.
  *
- * Built from WEEK rather than the plan, so a session done outside the plan lands in Done
- * instead of vanishing. Up next leads: this screen's job is getting from the door to the
- * first set, and history belongs at the bottom.
+ * Today is in the list now rather than being lifted out into a hero, because the hero is
+ * the selection and no longer belongs to today specifically. Every chip therefore has a
+ * matching row, and every row has a matching card.
  */
 const GROUPS = [
   {
     label: "Up next",
-    rows: WEEK.filter((c) => c.date > TODAY && c.planned && !c.actual),
+    rows: WEEK.filter((c) => c.date >= TODAY && c.planned && !c.actual),
   },
   {
     label: "Missed — still doable today",
-    rows: WEEK.filter(
-      (c) => c.date < TODAY && c.planned && !c.planned.isRest && !c.actual,
-    ),
+    rows: WEEK.filter((c) => c.date < TODAY && c.planned && !c.planned.isRest && !c.actual),
   },
   {
     label: "Done this week",
-    rows: WEEK.filter((c) => c.date !== TODAY && c.actual),
+    rows: WEEK.filter((c) => c.actual),
   },
   {
-    // Last, and only the ones that exist. A free day is not news; it is here so the strip
-    // chip has somewhere to go and so an unlogged session can still be added.
     label: "Free days",
-    rows: WEEK.filter((c) => c.date !== TODAY && !c.planned && !c.actual),
+    rows: WEEK.filter((c) => !c.planned && !c.actual),
   },
 ];
 
@@ -500,26 +532,36 @@ const html = `<title>Lift</title>
             padding:6px 11px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;
             text-transform:uppercase;color:var(--clay);white-space:nowrap}
 
-  /* ---- today ---- */
-  .hero{margin-top:14px;border-radius:18px;background:var(--sage);color:var(--ink);
-        padding:16px 16px 14px;display:flex;flex-direction:column;gap:10px}
-  .hero .tag{font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.14em;
-             text-transform:uppercase;color:rgba(12,16,20,.55)}
-  .hero h1{margin:0;font-size:27px;line-height:1.02;letter-spacing:-.03em;
+  /* ---- the one detail card ---- */
+  .hero,.focus{display:none;margin-top:14px;border-radius:18px;padding:16px 16px 14px;
+               flex-direction:column;gap:10px}
+  .hero{background:var(--sage);color:var(--ink)}
+  .focus{background:var(--surface);border:1px solid var(--line);color:var(--bone)}
+  /* A free or rest day is not a workout: smaller heading, no exercise list to anchor it. */
+  .hero.bare h1,.focus.bare h1{font-size:22px}
+  .focus.bare{border-style:dashed}
+  .hero .tag,.focus .tag{font-family:var(--mono);font-size:9.5px;font-weight:700;
+             letter-spacing:.14em;text-transform:uppercase}
+  .hero .tag{color:rgba(12,16,20,.55)}
+  .focus .tag{color:var(--steel)}
+  .hero h1,.focus h1{margin:0;font-size:27px;line-height:1.02;letter-spacing:-.03em;
            text-transform:uppercase;font-weight:600}
   .hero .why{font-size:13px;line-height:1.4;color:rgba(12,16,20,.78)}
-  .hero .meta{display:flex;gap:12px;font-family:var(--mono);font-size:10.5px;
-              letter-spacing:.06em;text-transform:uppercase;color:rgba(12,16,20,.6)}
-  .go{display:block;border-radius:999px;background:var(--ink);color:var(--sage);
-      padding:13px;text-align:center;font-size:13.5px;font-weight:700;
-      letter-spacing:.1em;text-transform:uppercase;text-decoration:none}
-
-  /* The rest-day hero. Cannot be seen in a snapshot generated on a training day; worth
-     regenerating on a Saturday before this gets built. */
-  .rest{margin-top:14px;border:1px solid var(--line);border-radius:18px;
-        background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:8px}
-  .rest h1{margin:0;font-size:24px;line-height:1;letter-spacing:-.02em;
-           text-transform:uppercase;font-weight:600;color:var(--bone)}
+  .focus .why{font-size:13px;line-height:1.4;color:var(--muted)}
+  .hero .meta,.focus .meta{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--mono);
+              font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+  .hero .meta{color:rgba(12,16,20,.6)}
+  .focus .meta{color:var(--steel)}
+  .exlist{display:flex;flex-direction:column;gap:0}
+  .hero .exlist .ex{border-bottom-color:rgba(12,16,20,.12)}
+  .hero .ex .sub,.hero .dur{color:rgba(12,16,20,.6)}
+  .go{display:block;border-radius:999px;padding:13px;text-align:center;
+      font-size:13.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+      text-decoration:none}
+  .hero .go{background:var(--ink);color:var(--sage)}
+  .focus .go{background:var(--sage);color:var(--ink)}
+  .hero .flag{border-left-color:rgba(12,16,20,.3);color:rgba(12,16,20,.7)}
+  .hero .act{border-color:rgba(12,16,20,.25);color:rgba(12,16,20,.75)}
 
   /* ---- the rest of the week, one line each until tapped ---- */
   h2{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.16em;
@@ -528,12 +570,10 @@ const html = `<title>Lift</title>
   label.day{display:grid;grid-template-columns:38px 1fr auto;gap:11px;align-items:center;
             padding:11px 13px;cursor:pointer;background:var(--surface);
             border:1px solid var(--line);border-radius:14px;margin-bottom:6px}
-  .dbody{display:none;background:var(--surface);border:1px solid var(--sage);
-         border-top:0;border-radius:0 0 14px 14px;margin:-12px 0 6px;padding:11px 13px 13px}
   ${OPENABLE.map(
     (d) =>
-      `.wrap:has(#sel-${d}:checked) .r-${d}{border-color:var(--sage);border-radius:14px 14px 0 0;margin-bottom:0}\n` +
-      `  .wrap:has(#sel-${d}:checked) .b-${d}{display:block}\n` +
+      `.wrap:has(#sel-${d}:checked) .card-${d}{display:flex}\n` +
+      `  .wrap:has(#sel-${d}:checked) .r-${d}{border-color:var(--sage);background:var(--surface-2)}\n` +
       `  .wrap:has(#sel-${d}:checked) .c-${d}{border-color:var(--sage);background:var(--surface-2)}`,
   ).join("\n  ")}
   .when{display:flex;flex-direction:column;gap:1px}
@@ -547,7 +587,6 @@ const html = `<title>Lift</title>
   .doneflag{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;
             color:var(--moss)}
 
-  .why2{font-size:12.5px;line-height:1.45;color:var(--muted);margin:0 0 10px}
   .ex{display:grid;grid-template-columns:3px 1fr auto;gap:9px;align-items:baseline;
       padding:7px 0;border-bottom:1px solid var(--line-soft)}
   .ex:last-of-type{border-bottom:0}
@@ -559,7 +598,6 @@ const html = `<title>Lift</title>
   .act{flex:1;border:1px solid var(--line);border-radius:999px;padding:10px;
        text-align:center;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;
        text-transform:uppercase;color:var(--muted);text-decoration:none}
-  .act.primary{border-color:var(--sage);color:var(--sage)}
   .flag{margin-top:9px;border-left:2px solid var(--clay);padding-left:9px;
         font-size:12px;line-height:1.4;color:var(--muted)}
   .weeknote{margin-top:22px;border:1px solid var(--line);border-radius:14px;
@@ -629,41 +667,19 @@ const html = `<title>Lift</title>
   </div>`
     : ""}
 
-  ${
-    TODAY_CELL?.planned && !TODAY_CELL.planned.isRest
-      ? `<div class="hero">
-    <span class="tag">${esc(TODAY_CELL.dow)} · today${
-      TODAY_CELL.actual?.status === "completed" ? " · done" : ""
-    }</span>
-    <h1>${esc(theme(TODAY_CELL.planned.name))}</h1>
-    <span class="meta">
-      <span>${esc(groupLabel(TODAY_CELL.planned.groups))}</span>
-      <span>${TODAY_CELL.planned.budget} min</span>
-      <span>${TODAY_CELL.planned.exercises.length} lifts</span>
-    </span>
-    <p class="why">${esc(subtitle(TODAY_CELL.planned.name) || TODAY_CELL.planned.headline)}</p>
-    <a class="go" href="#">${
-      TODAY_CELL.actual?.status === "completed"
-        ? `See the recap · ${TODAY_CELL.actual.minutes ?? "?"} min`
-        : "Start"
-    }</a>
-  </div>`
-      : `<div class="rest">
-    <span class="eyebrow">Today</span>
-    <h1>Rest day</h1>
-    <p class="why2" style="margin:0">
-      Deliberate, not a missed session. Log your weight below, or pull a session forward
-      from any day this week.
-    </p>
-  </div>`
-  }
+  <!--
+    One detail card. Seven are rendered, one is shown, and which one is decided by the
+    strip. Replaces a hero pinned to today sitting above rows that expanded a different
+    day — two surfaces claiming to be the current view at the same time.
+  -->
+  ${WEEK.map(focusCard).join("\n  ")}
 
   ${GROUPS.filter((g) => g.rows.length)
     .map(
       (g) => `<h2>${esc(g.label)}${
         g.rows.length > 1 ? ` <span style="color:var(--line)">${g.rows.length}</span>` : ""
       }</h2>
-  ${g.rows.map(dayCard).join("\n  ")}`,
+  ${g.rows.map(dayRow).join("\n  ")}`,
     )
     .join("\n\n  ")}
     })
