@@ -55,10 +55,18 @@ console.log(`As of    ${TODAY}`);
 
 const ctx = await assembleCoachContext(db, { userId: USER, currentWeek: 15 });
 
-const [{ data: exRows }, { data: planned }, { data: weights }, { data: sessions }, { data: profile }] =
+const [
+  { data: exRows },
+  { data: planned },
+  { data: planned2 },
+  { data: weights },
+  { data: sessions },
+  { data: profile },
+] =
   await Promise.all([
     db.from("exercises").select("id, name, muscle_group, preference"),
     db.from("planned_exercises").select("exercises(muscle_group)"),
+    db.from("planned_sessions").select("date").eq("user_id", USER),
     db.from("body_metrics").select("date, weight_lbs").eq("user_id", USER).order("date"),
     db
       .from("sessions")
@@ -95,25 +103,68 @@ const groups = summariseMuscleGroups({
 });
 const neglected = findNeglectedMuscleGroups(groups, prescribed, 4);
 
-// --- attendance by ISO week -------------------------------------------------
+// --- consistency, from the first session to today ---------------------------
+//
+// Replaces the eight-week bar chart, which a reviewer called too simplistic and was
+// right about: it showed how many sessions each week and nothing to judge that against.
+// Consistency needs a baseline, and the only honest one is his own record — total
+// sessions over weeks elapsed since the first one.
 function mondayOf(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
   const dow = d.getUTCDay() === 0 ? 7 : d.getUTCDay();
   d.setUTCDate(d.getUTCDate() - (dow - 1));
   return d.toISOString().slice(0, 10);
 }
-const weeks = new Map<string, { logged: number; attendance: number }>();
-for (let i = 7; i >= 0; i--) {
-  const d = new Date(`${TODAY}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - i * 7);
-  weeks.set(mondayOf(d.toISOString().slice(0, 10)), { logged: 0, attendance: 0 });
+
+const allSessions = ((sessions ?? []) as any[]).map((x) => ({
+  date: x.date as string,
+  attendanceOnly: x.data_quality === "attendance_only",
+  dow: (() => {
+    const d = new Date(`${x.date}T00:00:00Z`).getUTCDay();
+    return d === 0 ? 7 : d; // ISO: Monday 1 ... Sunday 7
+  })(),
+}));
+
+// How many sessions each week was planned to contain. Only known for weeks a plan still
+// exists for, so the X/Y reads as X of a known Y or X alone — inventing a denominator
+// would make every historical week look like a failure against a target never set.
+const plannedPerWeek = new Map<string, number>();
+for (const p of ((planned2 ?? []) as any[])) {
+  const wk = mondayOf(p.date as string);
+  plannedPerWeek.set(wk, (plannedPerWeek.get(wk) ?? 0) + 1);
 }
-for (const s of ((sessions ?? []) as any[])) {
-  const wk = weeks.get(mondayOf(s.date));
-  if (!wk) continue;
-  if (s.data_quality === "attendance_only") wk.attendance += 1;
-  else wk.logged += 1;
+
+interface WeekRow {
+  monday: string;
+  logged: number;
+  attendance: number;
+  planned: number | null;
+  /** ISO weekday numbers trained, for the day-level drill-down. */
+  dows: number[];
 }
+
+const firstDate = allSessions.length ? allSessions[0].date : TODAY;
+const weekRows: WeekRow[] = [];
+for (let cursor = mondayOf(firstDate); cursor <= mondayOf(TODAY); ) {
+  const mine = allSessions.filter((x) => mondayOf(x.date) === cursor);
+  weekRows.push({
+    monday: cursor,
+    logged: mine.filter((x) => !x.attendanceOnly).length,
+    attendance: mine.filter((x) => x.attendanceOnly).length,
+    planned: plannedPerWeek.get(cursor) ?? null,
+    dows: [...new Set(mine.map((x) => x.dow))].sort((a, b) => a - b),
+  });
+  const n = new Date(`${cursor}T00:00:00Z`);
+  n.setUTCDate(n.getUTCDate() + 7);
+  cursor = n.toISOString().slice(0, 10);
+}
+
+const totalSessions = allSessions.length;
+const weeksElapsed = Math.max(1, weekRows.length);
+const lifetimeRate = totalSessions / weeksElapsed;
+const thisWeek = weekRows[weekRows.length - 1];
+const thisWeekTotal = thisWeek.logged + thisWeek.attendance;
+const vsLifetime = thisWeekTotal - lifetimeRate;
 
 // --- durations --------------------------------------------------------------
 const durations = ((sessions ?? []) as any[])
@@ -148,35 +199,137 @@ const weightRows = (weights ?? []) as Array<{ date: string; weight_lbs: number |
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 const esc = (s: unknown) => String(s).replace(/[&<>]/g, (c) => ENTITIES[c] ?? c);
 
-/* ---------------------------------------------------------------- silhouette */
+/* ------------------------------------------------------------- body scorecard */
 /*
- * One hand-authored figure, seven regions, tinted by days since trained. This is the
- * summary view; the table below is the drill-down. It is the opposite call from the
- * 37 exercise thumbnails that were rejected — that would have been licensed artwork
- * telling him what he already knew, this is 40 lines of path data showing him something
- * seven numbers cannot.
+ * Three columns rather than seven rows, and an anatomical figure rather than the blobby
+ * silhouette the first pass used — both from review. The grouping is his:
+ *
+ *   Back + Arms      Chest + Shoulders      Legs + Core
+ *
+ * Each column is a scorecard tile carrying one headline lift, and expands into the
+ * individual muscle groups beneath it. The point is to make a lopsided physique visible
+ * in one glance: strong pulling, untrained core.
+ *
+ * The figure is stylised, deliberately. It is not an anatomy illustration and does not
+ * pretend to be; it is a recognisable muscular outline whose regions can be lit
+ * independently, which is the only property the scorecard needs. The female variant
+ * narrows the shoulder line and widens the hip line, and should be reviewed by someone it
+ * represents before it ships.
  */
-function tintFor(g: { neverTrained: boolean; daysSinceTrained: number | null }) {
-  if (g.neverTrained) return "var(--alert)";
-  if (g.daysSinceTrained === null) return "var(--line)";
-  if (g.daysSinceTrained <= 3) return "var(--moss)";
-  if (g.daysSinceTrained <= 7) return "var(--sage)";
-  if (g.daysSinceTrained <= 14) return "var(--clay)";
+type Region = "delts" | "pecs" | "lats" | "biceps" | "triceps" | "abs" | "quads";
+
+const PATHS: Record<Region, string> = {
+  delts:
+    "M30 44q-9 1-12 9q-1 6 1 11q6-3 8-10q2-7 5-8z M60 44q9 1 12 9q1 6-1 11q-6-3-8-10q-2-7-5-8z",
+  pecs:
+    "M45 48q-8 0-13 3q-3 7-2 13q6 4 15 4z M45 48q8 0 13 3q3 7 2 13q-6 4-15 4z",
+  lats:
+    "M31 57q-4 8-3 19q4 5 11 7l0-22q-4-2-8-4z M59 57q4 8 3 19q-4 5-11 7l0-22q4-2 8-4z",
+  biceps:
+    "M27 59q-4 9-4 19q3 3 7 2q0-11 3-19q-3-2-6-2z M63 59q4 9 4 19q-3 3-7 2q0-11-3-19q3-2 6-2z",
+  triceps:
+    "M22 61q-4 10-3 20q-4 1-6-2q-1-11 3-19q2-2 6-1z M68 61q4 10 3 20q4 1 6-2q1-11-3-19q-2-2-6-1z",
+  abs:
+    "M37 85q8 3 16 0l-1 10q-7 2-14 0z M37 98q7 2 14 0l-1 10q-6 2-12 0z M38 111q6 2 12 0l-1 9q-5 2-10 0z",
+  quads:
+    "M36 124q9 3 18 0l-3 30q-5 2-9 0l-1-16l-2 0l-1 16q-4 2-9 0z",
+};
+
+/** The outline, drawn under every tile so an unlit region still reads as part of a body. */
+function outline(sex: string): string {
+  const w = sex === "female" ? 0.86 : 1; // shoulder line
+  const h = sex === "female" ? 1.1 : 1; // hip line
+  return `
+    <circle cx="45" cy="26" r="10"/>
+    <path d="M${45 - 14 * w} 44 q${14 * w} -7 ${28 * w} 0 q4 14 1 26 q-4 9-6 22 l${
+      3 * h
+    } 30 q-14 5-${28 * h} 0 l${3 * h} -30 q-2-13-6-22 q-3-12 1-26 z"/>
+    <path d="M${45 - 14 * w} 46 q-7 10-9 24 q-2 12 0 22 q3 2 5 0 q-1-20 6-34 z"/>
+    <path d="M${45 + 14 * w} 46 q7 10 9 24 q2 12 0 22 q-3 2-5 0 q1-20-6-34 z"/>
+    <path d="M${45 - 10 * h} 156 q9 4 ${
+      10 * h
+    } 0 l1 10 q-6 3-12 0 z M${45 + 2 * h} 156 q9 4 10 0 l1 10 q-6 3-12 0 z"/>`;
+}
+
+interface Column {
+  title: string;
+  groups: string[];
+  regions: Region[];
+  /** The one lift that represents the column. */
+  headline: string;
+}
+
+const COLUMNS: Column[] = [
+  {
+    title: "Back + Arms",
+    groups: ["Back", "Biceps", "Triceps"],
+    regions: ["lats", "biceps", "triceps"],
+    headline: "Wide Grip Lat Pulldown",
+  },
+  {
+    title: "Chest + Shoulders",
+    groups: ["Chest", "Shoulders"],
+    regions: ["pecs", "delts"],
+    headline: "Incline Bench (BB)",
+  },
+  {
+    title: "Legs + Core",
+    groups: ["Legs", "Core"],
+    regions: ["quads", "abs"],
+    // "compound leg movement based on the profile": hack squat is on the not-cleared list
+    // for the ankle, so leg press carries the column until that changes.
+    headline: "Leg Press",
+  },
+];
+
+const byGroup = new Map(groups.map((g) => [g.group, g]));
+
+function columnState(c: Column) {
+  const mine = c.groups.map((g) => byGroup.get(g)).filter((g) => g !== undefined);
+  const sets = mine.reduce((a, g) => a + g.setsInWindow, 0);
+  const trained = mine
+    .map((g) => g.daysSinceTrained)
+    .filter((d): d is number => d !== null);
+  const headline = groups
+    .flatMap((g) => (g.starred ? [g.starred] : []))
+    .find((st) => st.name === c.headline);
+  return {
+    groups: mine,
+    sets,
+    // Freshest of the column: a column is being served if any of it is.
+    days: trained.length ? Math.min(...trained) : null,
+    neverTrained: mine.every((g) => g.neverTrained),
+    untrainedGroups: mine.filter((g) => g.neverTrained).map((g) => g.group),
+    headline,
+  };
+}
+
+function statusColour(days: number | null, never: boolean): string {
+  if (never) return "var(--alert)";
+  if (days === null) return "var(--line)";
+  if (days <= 3) return "var(--moss)";
+  if (days <= 7) return "var(--sage)";
+  if (days <= 14) return "var(--clay)";
   return "var(--alert)";
 }
-const tint = Object.fromEntries(groups.map((g) => [g.group, tintFor(g)]));
+
 const sinceLabel = (g: { neverTrained: boolean; daysSinceTrained: number | null }) =>
   g.neverTrained ? "never trained" : `${g.daysSinceTrained}d ago`;
 
-const REGIONS = [
-  ["Shoulders", "M 50 40 q -16 1 -21 10 q 7 5 21 5 q 14 0 21 -5 q -5 -9 -21 -10 z"],
-  ["Chest", "M 29 56 q 7 6 21 6 q 14 0 21 -6 l 0 15 q -8 6 -21 6 q -13 0 -21 -6 z"],
-  ["Back", "M 14 54 q 6 -8 13 -11 l 0 30 q -8 -4 -13 -19 z M 86 54 q -6 -8 -13 -11 l 0 30 q 8 -4 13 -19 z"],
-  ["Biceps", "M 24 60 q -5 10 -4 22 q 4 2 7 0 q 0 -13 3 -22 z M 76 60 q 5 10 4 22 q -4 2 -7 0 q 0 -13 -3 -22 z"],
-  ["Triceps", "M 19 62 q -5 11 -3 23 q -4 1 -6 -1 q -1 -13 4 -23 z M 81 62 q 5 11 3 23 q 4 1 6 -1 q 1 -13 -4 -23 z"],
-  ["Core", "M 31 79 q 8 5 19 5 q 11 0 19 -5 l -2 24 q -7 4 -17 4 q -10 0 -17 -4 z"],
-  ["Legs", "M 33 106 q 7 4 17 4 q 10 0 17 -4 l -4 46 q -5 3 -9 0 l -2 -34 l -4 0 l -2 34 q -4 3 -9 0 z"],
-];
+const SEX = (profile?.sex as string | null) ?? "male";
+
+/* ------------------------------------------------------------- consistency plot */
+const maxWeek = Math.max(1, ...weekRows.map((w) => w.logged + w.attendance));
+const PLOT_W = 380;
+const PLOT_H = 58;
+const stepX = weekRows.length > 1 ? PLOT_W / (weekRows.length - 1) : PLOT_W;
+const pointFor = (i: number, v: number) =>
+  `${(i * stepX).toFixed(1)},${(PLOT_H - (v / maxWeek) * PLOT_H).toFixed(1)}`;
+const linePoints = weekRows
+  .map((w, i) => pointFor(i, w.logged + w.attendance))
+  .join(" ");
+const avgY = (PLOT_H - (lifetimeRate / maxWeek) * PLOT_H).toFixed(1);
+const DOW_LABEL = ["M", "T", "W", "T", "F", "S", "S"];
 
 const html = `<title>Where You Actually Are</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -210,22 +363,52 @@ const html = `<title>Where You Actually Are</title>
   .sub{color:var(--muted);font-size:12.5px}
   .tiny{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
 
-  /* silhouette + group list side by side; the figure is the summary, the list the detail */
-  .balance{display:grid;grid-template-columns:118px 1fr;gap:14px;align-items:start}
-  .figure{background:var(--surface-2);border:1px solid var(--line);border-radius:16px;padding:8px}
-  .glist{display:flex;flex-direction:column;gap:6px}
-  .g{display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;
-     background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:8px 10px}
+  /* ---- body scorecard: three columns, each expanding into its muscle groups ---- */
+  .score{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .tile summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;
+                gap:1px;padding:10px 7px 9px;text-align:center}
+  .tile summary::-webkit-details-marker{display:none}
+  .tile[open]{border-color:var(--sage);grid-column:1/-1}
+  .tile[open] summary{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;text-align:left;gap:10px}
+  .body{width:100%;max-width:62px;height:auto;display:block}
+  .tile[open] .body{max-width:46px}
+  .tname{font-size:12px;font-weight:600;line-height:1.2;margin-top:4px}
+  .tnum{font-family:var(--mono);font-size:19px;font-variant-numeric:tabular-nums;line-height:1}
+  .tmeta{font-family:var(--mono);font-size:9.5px;color:var(--steel);line-height:1.35}
+  .chev{font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;
+        color:var(--steel);margin-top:3px;opacity:.75}
+  .tile[open] .chev{display:none}
+  .tbody{border-top:1px solid var(--line);padding:9px;display:flex;flex-direction:column;gap:6px}
+  .grow{display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;
+        background:var(--surface-2);border-radius:10px;padding:8px 10px}
   .dot{width:8px;height:8px;border-radius:50%}
-  .gname{font-size:13px;font-weight:600;line-height:1.25}
-  .gmeta{font-family:var(--mono);font-size:10.5px;color:var(--steel)}
-  .gw{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;text-align:right}
+  .grow b{display:block;font-size:13px;font-weight:600;line-height:1.25}
+  .gmeta{display:block;font-family:var(--mono);font-size:10.5px;color:var(--steel)}
+  .gw{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums;text-align:right}
 
-  .bars{display:flex;align-items:flex-end;gap:5px;height:72px;margin-top:4px}
-  .bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;height:100%}
-  .fill{background:var(--mist);border-radius:3px 3px 0 0;min-height:2px}
-  .fill.att{background:repeating-linear-gradient(45deg,var(--steel),var(--steel) 2px,transparent 2px,transparent 4px);border:1px solid var(--steel)}
-  .barlab{font-family:var(--mono);font-size:9px;color:var(--steel);text-align:center}
+  /* ---- consistency ---- */
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:12px}
+  .kpi{display:flex;flex-direction:column;gap:1px;background:var(--surface-2);
+       border-radius:11px;padding:9px 10px}
+  .kpi b{font-family:var(--mono);font-size:21px;font-variant-numeric:tabular-nums;line-height:1;font-weight:600}
+  .kdelta{font-family:var(--mono);font-size:9.5px;color:var(--steel);line-height:1.3}
+  .plot{width:100%;height:auto;display:block;margin:2px 0 0}
+
+  .wk{border-top:1px solid var(--line-soft)}
+  .wk summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:42px 1fr 42px;
+              gap:9px;align-items:center;padding:7px 0}
+  .wk summary::-webkit-details-marker{display:none}
+  .wk[open] summary{color:var(--sage)}
+  .wdate{font-family:var(--mono);font-size:11px;color:var(--steel)}
+  .wbar{height:7px;background:var(--surface-2);border-radius:4px;overflow:hidden;display:block}
+  .wbar span{display:block;height:100%;border-radius:4px;min-width:2px}
+  .wnum{font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;text-align:right}
+  .days{display:flex;align-items:center;gap:4px;padding:2px 0 9px}
+  .day{width:21px;height:21px;border-radius:6px;border:1px solid var(--line);
+       background:var(--surface-2);color:var(--steel);
+       font-family:var(--mono);font-size:10px;display:flex;align-items:center;justify-content:center}
+  .day.hit{background:var(--mist);border-color:var(--mist);color:var(--ink);font-weight:600}
 
   table{width:100%;border-collapse:collapse}
   td,th{text-align:left;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:13px}
@@ -243,7 +426,7 @@ const html = `<title>Where You Actually Are</title>
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
   .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
   .legend span{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
-  @media (max-width:380px){ .balance{grid-template-columns:1fr} }
+  @media (max-width:360px){ .score,.kpis{grid-template-columns:1fr 1fr} }
 </style>
 
 <div class="note">
@@ -254,53 +437,54 @@ const html = `<title>Where You Actually Are</title>
   <span class="eyebrow">Review</span>
   <h1>Where you actually are</h1>
   <p class="sub" style="margin-top:8px">
-    Four weeks of lifting, eight of turning up. Nothing here is a projection.
+    Four weeks of lifting, ${weeksElapsed} of turning up. Nothing here is a projection.
   </p>
 
-  <!-- ============ 1. strength by muscle group ============ -->
+  <!-- ============ 1. body scorecard ============ -->
   <section>
-    <h2>Am I getting stronger — everywhere?</h2>
-    <div class="balance">
-      <div class="figure">
-        <svg viewBox="0 0 100 160" width="100%" role="img" aria-label="Body map by muscle group">
-          ${REGIONS.map(
-            ([g, d]) =>
-              `<path d="${d}" fill="${tint[g] ?? "var(--line)"}" opacity="${
-                (groups.find((x) => x.group === g)?.neverTrained ?? true) ? ".95" : ".8"
-              }" stroke="var(--ink)" stroke-width=".7"/>`,
-          ).join("\n          ")}
-          <circle cx="50" cy="28" r="10" fill="var(--line)" stroke="var(--ink)" stroke-width=".7"/>
-        </svg>
-        <div class="legend">
-          <span><i style="background:var(--moss)"></i>≤3d</span>
-          <span><i style="background:var(--sage)"></i>≤7d</span>
-          <span><i style="background:var(--clay)"></i>≤14d</span>
-          <span><i style="background:var(--alert)"></i>stale</span>
-        </div>
-      </div>
-
-      <div class="glist">
-        ${groups
-          .map(
-            (g) => `<div class="g">
-          <span class="dot" style="background:${tint[g.group]}"></span>
-          <span>
-            <span class="gname">${esc(g.group)}</span>
-            <span class="gmeta">${esc(sinceLabel(g))} · ${g.setsInWindow} sets / 4wk${
-              g.stalled.length ? " · stalled" : ""
-            }</span>
-          </span>
-          <span class="gw">${
-            g.starred
-              ? `${g.starred.workingWeight ?? "—"}<br><span class="gmeta">${esc(
-                  g.starred.name.replace(/ \(.*\)$/, ""),
-                )}</span>`
-              : '<span class="gmeta">no<br>starred lift</span>'
+    <h2>Am I building all of it?</h2>
+    <div class="score">
+      ${COLUMNS.map((c) => {
+        const st = columnState(c);
+        const colour = statusColour(st.days, st.neverTrained);
+        return `<details class="tile">
+        <summary>
+          <svg viewBox="0 0 90 172" class="body" role="img" aria-label="${esc(c.title)}">
+            <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1">${outline(SEX)}</g>
+            <g fill="${colour}" opacity=".92">${c.regions.map((r) => `<path d="${PATHS[r]}"/>`).join("")}</g>
+          </svg>
+          <span class="tname">${esc(c.title)}</span>
+          <span class="tnum" style="color:${colour}">${
+            st.headline?.workingWeight ?? "—"
+          }<span class="tiny"> lb</span></span>
+          <span class="tmeta">${esc(c.headline.replace(/ \(.*\)$/, ""))}</span>
+          <span class="tmeta">${
+            st.neverTrained ? "never trained" : `${st.sets} sets · ${st.days}d ago`
           }</span>
-        </div>`,
-          )
-          .join("\n        ")}
-      </div>
+          <span class="chev">tap for detail</span>
+        </summary>
+        <div class="tbody">
+          ${st.groups
+            .map(
+              (g) => `<div class="grow">
+            <span class="dot" style="background:${statusColour(g.daysSinceTrained, g.neverTrained)}"></span>
+            <span><b>${esc(g.group)}</b><span class="gmeta">${esc(sinceLabel(g))} · ${g.setsInWindow} sets / 4wk${g.stalled.length ? " · stalled" : ""}</span></span>
+            <span class="gw">${
+              g.starred ? `${g.starred.workingWeight ?? "—"}<span class="gmeta">${esc(g.starred.name.replace(/ \(.*\)$/, ""))}</span>` : '<span class="gmeta">no starred lift</span>'
+            }</span>
+          </div>`,
+            )
+            .join("\n          ")}
+        </div>
+      </details>`;
+      }).join("\n      ")}
+    </div>
+
+    <div class="legend" style="justify-content:center">
+      <span><i style="background:var(--moss)"></i>≤3d</span>
+      <span><i style="background:var(--sage)"></i>≤7d</span>
+      <span><i style="background:var(--clay)"></i>≤14d</span>
+      <span><i style="background:var(--alert)"></i>stale / never</span>
     </div>
 
     ${neglected.map((l) => `<p class="flag">${esc(l)}</p>`).join("\n    ")}
@@ -326,29 +510,77 @@ const html = `<title>Where You Actually Are</title>
     </div>
   </section>
 
-  <!-- ============ 3. turning up ============ -->
+  <!-- ============ 3. consistency ============ -->
   <section>
-    <h2>Am I turning up?</h2>
+    <h2>Am I consistent?</h2>
     <div class="card">
-      <div class="bars">
-        ${[...weeks.entries()]
-          .map(([wk, v]) => {
-            const max = Math.max(1, ...[...weeks.values()].map((x) => x.logged + x.attendance));
-            const h = ((v.logged + v.attendance) / max) * 100;
-            const attH = v.logged + v.attendance ? (v.attendance / (v.logged + v.attendance)) * h : 0;
-            return `<span class="bar" title="${wk}">
-          ${v.attendance ? `<span class="fill att" style="height:${attH}%"></span>` : ""}
-          ${v.logged ? `<span class="fill" style="height:${h - attH}%"></span>` : ""}
-          <span class="barlab">${wk.slice(8)}/${wk.slice(5, 7)}</span>
-        </span>`;
+      <div class="kpis">
+        <span class="kpi">
+          <b>${thisWeekTotal}</b><span class="tiny">this week</span>
+          <span class="kdelta" style="color:${
+            vsLifetime >= 0 ? "var(--moss)" : "var(--clay)"
+          }">${vsLifetime >= 0 ? "+" : ""}${vsLifetime.toFixed(1)} vs usual</span>
+        </span>
+        <span class="kpi">
+          <b>${lifetimeRate.toFixed(2)}</b><span class="tiny">per week, lifetime</span>
+          <span class="kdelta">${totalSessions} sessions / ${weeksElapsed} weeks</span>
+        </span>
+        <span class="kpi">
+          <b>${thisWeek.planned === null ? "—" : `${thisWeekTotal}/${thisWeek.planned}`}</b>
+          <span class="tiny">days hit</span>
+          <span class="kdelta">${
+            thisWeek.planned === null ? "no plan for this week" : "against the plan"
+          }</span>
+        </span>
+      </div>
+
+      <svg viewBox="0 0 ${PLOT_W} ${PLOT_H + 10}" class="plot" role="img"
+           aria-label="Sessions per week since the first session">
+        <line x1="0" y1="${avgY}" x2="${PLOT_W}" y2="${avgY}"
+              stroke="var(--steel)" stroke-width="1" stroke-dasharray="3 3"/>
+        <polyline points="${linePoints}" fill="none" stroke="var(--mist)" stroke-width="2"
+                  stroke-linejoin="round"/>
+        ${weekRows
+          .map((w, i) => {
+            const v = w.logged + w.attendance;
+            const [x, y] = pointFor(i, v).split(",");
+            return `<circle cx="${x}" cy="${y}" r="${i === weekRows.length - 1 ? 4 : 2.5}"
+              fill="${v === 0 ? "var(--alert)" : i === weekRows.length - 1 ? "var(--sage)" : "var(--mist)"}"/>`;
           })
           .join("\n        ")}
-      </div>
-      <p class="sub" style="margin-top:10px">
-        Solid is a session with logged sets. Hatched is attendance only — it happened, the
-        numbers did not survive. ${esc(String(ctx.observed.daysSinceLastSession ?? "—"))} days
-        since the last session.
+      </svg>
+      <p class="sub" style="margin-top:2px">
+        Sessions a week since ${esc(weekRows[0].monday)}. Dashed line is the lifetime
+        average of ${lifetimeRate.toFixed(2)}. Red dots are weeks with nothing — the
+        fracture layoff in October, and the illness at the end of November.
       </p>
+
+      <p class="tiny" style="margin-top:14px">Week by week — tap one for the days</p>
+      ${weekRows
+        .slice()
+        .reverse()
+        .map((w) => {
+          const v = w.logged + w.attendance;
+          return `<details class="wk">
+        <summary>
+          <span class="wdate">${esc(w.monday.slice(5))}</span>
+          <span class="wbar"><span style="width:${(v / maxWeek) * 100}%;background:${
+            v === 0 ? "var(--alert)" : "var(--mist)"
+          }"></span></span>
+          <span class="wnum">${w.planned === null ? `${v}` : `${v}/${w.planned}`}</span>
+        </summary>
+        <div class="days">
+          ${DOW_LABEL.map((d, i) => {
+            const hit = w.dows.includes(i + 1);
+            return `<span class="day${hit ? " hit" : ""}">${d}</span>`;
+          }).join("")}
+          <span class="gmeta" style="margin-left:8px">${
+            w.attendance ? `${w.attendance} attendance only` : v === 0 ? "nothing logged" : `${w.logged} logged`
+          }</span>
+        </div>
+      </details>`;
+        })
+        .join("\n      ")}
     </div>
   </section>
 
