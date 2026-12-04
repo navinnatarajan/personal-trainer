@@ -20,13 +20,7 @@ import {
   findNeglectedMuscleGroups,
   summariseMuscleGroups,
 } from "../lib/coach/muscle-balance";
-import {
-  bmrKcal,
-  calorieOptions,
-  calorieTarget,
-  proteinOptions,
-  proteinTargetG,
-} from "../lib/nutrition/buckets";
+import { bmrKcal, calorieTarget, proteinTargetG } from "../lib/nutrition/buckets";
 
 const env: Record<string, string> = {};
 for (const line of readFileSync(".env.local", "utf8").split("\n")) {
@@ -650,12 +644,6 @@ const html = `<title>Where You Actually Are</title>
   th{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel);font-weight:600}
   td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
 
-  .taps{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
-  .tap{background:var(--surface-2);border:1px solid var(--line);border-radius:11px;padding:9px 10px}
-  .tap b{display:block;font-size:13px;font-weight:600}
-  .tap span{font-family:var(--mono);font-size:10.5px;color:var(--steel)}
-  .taps.three{grid-template-columns:repeat(3,1fr)}
-
   /* ---- coach's notes: one verdict per question, above the detail ---- */
   .notes{margin-top:18px;display:flex;flex-direction:column;gap:7px}
   .notes .n{background:var(--surface);border:1px solid var(--line);border-left:2px solid var(--sage);
@@ -672,7 +660,6 @@ const html = `<title>Where You Actually Are</title>
             font-size:12px;color:var(--steel);text-align:center;padding:0 20px}
   .gl{font-family:var(--mono);font-size:8px}
 
-  .empty{border:1px dashed var(--line);border-radius:14px;padding:14px;color:var(--muted);font-size:12.5px}
   .flag{border-left:2px solid var(--alert);padding-left:10px;margin-top:9px;font-size:12.5px;color:var(--bone)}
   .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
   .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
@@ -899,36 +886,45 @@ const html = `<title>Where You Actually Are</title>
     </div>
 
     <div class="card" style="margin-top:7px">
-      <p class="tiny">Protein &amp; calories · one component, both series</p>
+      <!--
+        Same shape as the weight card above, deliberately: two headline figures, one
+        chart, one verdict.
+
+        The tap buttons that were here are gone. They were a logging control sitting on a
+        page you read — reference text with nothing attached to it, which is exactly the
+        complaint. Logging belongs on the Lift screen next to the session; this card's job
+        is to report what the logging produced.
+      -->
+      <div class="row">
+        <span>
+          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / ${pTarget} g protein</span>
+        </span>
+        <span>
+          <span class="mono" style="font-size:26px">—</span><span class="tiny"> / ${gymTarget.target} kcal</span>
+        </span>
+      </div>
+
       <div class="dual">
-        <svg viewBox="0 0 380 72" class="plot" role="img" aria-label="Protein and calories over time">
-          <line x1="0" y1="18" x2="380" y2="18" stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
-          <line x1="0" y1="48" x2="380" y2="48" stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
-          <text x="2" y="14" class="gl" fill="var(--mist)">protein target ${pTarget} g</text>
-          <text x="2" y="60" class="gl" fill="var(--clay)">calorie target ${gymTarget.target}</text>
+        <svg viewBox="0 0 380 72" class="plot" role="img"
+             aria-label="Protein and calories against target">
+          <line x1="0" y1="20" x2="380" y2="20" stroke="var(--mist)" stroke-width="1" stroke-dasharray="3 3"/>
+          <line x1="0" y1="52" x2="380" y2="52" stroke="var(--clay)" stroke-width="1" stroke-dasharray="3 3"/>
+          <text x="2" y="16" class="gl" fill="var(--mist)">protein target</text>
+          <text x="2" y="64" class="gl" fill="var(--clay)">calorie target</text>
         </svg>
-        <div class="noseries">No days logged yet — the lines appear as you tap.</div>
+        <div class="noseries">Both lines fill in as you log</div>
+      </div>
+      <div class="axis">
+        <span>14 days ago</span>
+        <span>today</span>
       </div>
 
-      <p class="tiny" style="margin-top:14px">Protein · target ${pTarget} g</p>
-      <div class="taps">
-        ${proteinOptions(pTarget)
-          .map((o) => `<span class="tap"><b>${esc(o.label)}</b><span>${esc(o.range)}</span></span>`)
-          .join("\n        ")}
-      </div>
-
-      <p class="tiny" style="margin-top:12px">Calories · gym day ${gymTarget.target} (maintenance ${gymTarget.maintenance})</p>
-      <div class="taps three">
-        ${calorieOptions(gymTarget.target)
-          .map((o) => `<span class="tap"><b>${esc(o.label)}</b><span>${esc(o.range)}</span></span>`)
-          .join("\n        ")}
-      </div>
-
-      <div class="empty" style="margin-top:12px">
-        Shown empty on purpose — this is the state it will be in most of the time, and the
-        panel has to be worth looking at before a single tap. Once there are taps it reads
-        &ldquo;5 of 7 days at Solid or better&rdquo;, never an average of invented midpoints.
-      </div>
+      <p class="sub" style="margin-top:6px">
+        Nothing logged yet. Protein and calories are one tap each on the Lift screen —
+        gram and calorie ranges, not percentages — and land here as two lines against
+        their targets. Until then the weight trend above is doing the work, and on the
+        evidence of fifteen flat weeks it is doing it well enough.
+      </p>
     </div>
   </section>
 </div>

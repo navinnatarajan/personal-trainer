@@ -473,3 +473,29 @@ The result is the finding the whole section was built for, legible in one line e
 The female figure differs from the male only in shoulder and hip width. That is a cheap
 distinction and is flagged in the source as needing review by someone it represents before
 the app has female users.
+
+---
+
+# Addendum 4, 2026-12-04 — logging belongs on Lift, not Review
+
+Review asked what the "Hit it / Solid / Low / Missed" buttons were for on the dashboard,
+and whether the card could look like the weight card. Both halves of that are right, and
+the answer is not to make the buttons interactive here.
+
+**Those buttons are a logging control, and the dashboard is a page you read.** They were in
+the review mockup only because that is where the buckets were being designed — which made
+them reference text with nothing attached, taking up the space of a real card. The
+dashboard's job is to report what logging produced.
+
+So the nutrition card now mirrors the weight card exactly: two headline figures against
+their targets, one chart with both series, one verdict line. With no data it reads "—/190 g
+protein, —/2600 kcal" with both target lines drawn and the note that the lines fill in as
+you log.
+
+**The buttons move to the Lift screen**, next to the session and the daily weight field,
+which is the one place a daily tap belongs. `lib/nutrition/buckets.ts` is unchanged and
+already tested; only its consumer moves.
+
+This is a general principle worth keeping for the rest of the build: **Lift writes, Review
+reads.** A control that creates data does not belong on a page whose job is to interpret
+it. The dead CSS for the buttons was removed in the same pass rather than left behind.
