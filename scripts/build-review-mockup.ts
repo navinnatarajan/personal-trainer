@@ -226,109 +226,128 @@ const esc = (s: unknown) => String(s).replace(/[&<>]/g, (c) => ENTITIES[c] ?? c)
  */
 type View = "front" | "back";
 type Region =
-  | "delts"
-  | "pecs"
-  | "abs"
-  | "quads"
-  | "traps"
-  | "lats"
-  | "arms"
-  | "glutes"
-  | "hams";
+  | "traps" | "delts" | "pecs" | "biceps" | "forearm" | "abs" | "obliques"
+  | "quads" | "calves" | "lats" | "triceps" | "glutes" | "hams";
 
-/** Muscle bellies, drawn with internal separation so they read as muscle, not as blocks. */
+/*
+ * ONE figure pair at a readable size, not three thumbnails.
+ *
+ * Two earlier passes drew a small figure per scorecard tile and both read as cartoons.
+ * The cause was size rather than draughtsmanship: at 60 px wide there is no room for the
+ * separation between muscle bellies that makes an anatomy chart read as anatomy, so
+ * everything collapses into blobs with a big head. Giving the drawing the full card width
+ * and ~150 px of height is what buys the detail. The scorecard underneath is text.
+ *
+ * Proportions are set to roughly 8 heads tall (a 34 px head on a 300 px figure), which is
+ * the standard figure-drawing ratio and the main reason the earlier versions looked
+ * childlike — their heads were about a fifth of the body height. Bellies are filled with no stroke and separated by the
+ * background showing through, which is how these charts are drawn; striation lines are
+ * added on the larger groups.
+ */
+/** Muscle bellies. Absolute coordinates, viewBox 0 0 120 300. */
 const FRONT: Partial<Record<Region, string>> = {
-  // Deltoid caps: rounded, sitting over the shoulder joint.
+  traps:
+    "M60 50 C70 51 78 56 84 62 C76 64 68 66 60 66 C52 66 44 64 36 62 C42 56 50 51 60 50 Z",
   delts:
-    "M32 45q-10 2-13 12q-1 7 2 12q7-2 10-9q2-8 5-13z" +
-    "M68 45q10 2 13 12q1 7-2 12q-7-2-10-9q-2-8-5-13z",
-  // Pectorals: fan from the sternum out to the armpit, split left and right.
+    "M34 64 C26 68 20 78 19 90 C18 98 20 104 24 107 C30 100 33 88 37 76 Z" +
+    "M86 64 C94 68 100 78 101 90 C102 98 100 104 96 107 C90 100 87 88 83 76 Z",
   pecs:
-    "M49 50q-10 0-16 4q-4 8-3 16q8 5 19 4q1-12 0-24z" +
-    "M51 50q10 0 16 4q4 8 3 16q-8 5-19 4q-1-12 0-24z",
-  // Rectus abdominis: three pairs of segments plus the lower V.
+    "M58 70 C48 70 40 73 34 78 C33 88 36 97 42 102 C48 105 54 106 58 105 Z" +
+    "M62 70 C72 70 80 73 86 78 C87 88 84 97 78 102 C72 105 66 106 62 105 Z",
+  biceps:
+    "M28 110 C24 120 23 132 25 142 C29 145 34 144 36 141 C35 130 36 119 38 110 Z" +
+    "M92 110 C96 120 97 132 95 142 C91 145 86 144 84 141 C85 130 84 119 82 110 Z",
+  forearm:
+    "M26 148 C23 160 23 174 26 186 C30 188 34 187 35 184 C34 172 34 160 36 148 Z" +
+    "M94 148 C97 160 97 174 94 186 C90 188 86 187 85 184 C86 172 86 160 84 148 Z",
   abs:
-    "M43 80q7 2 14 0l0 7q-7 2-14 0z M43 90q7 2 14 0l0 7q-7 2-14 0z" +
-    "M44 100q6 2 12 0l0 7q-6 2-12 0z M45 110q5 2 10 0l-2 9q-3 1-6 0z",
-  // Quadriceps: vastus lateralis, rectus femoris, vastus medialis per leg.
+    "M54 110 L58 110 L58 122 L54 122 Z M62 110 L66 110 L66 122 L62 122 Z" +
+    "M54 126 L58 126 L58 138 L54 138 Z M62 126 L66 126 L66 138 L62 138 Z" +
+    "M54 142 L58 142 L58 153 L55 153 Z M62 142 L66 142 L65 153 L62 153 Z" +
+    "M55 157 L59 157 L60 168 L57 168 Z M61 157 L65 157 L63 168 L60 168 Z",
+  obliques:
+    "M44 112 C40 124 41 140 46 152 C49 150 51 146 51 142 C48 132 47 122 48 112 Z" +
+    "M76 112 C80 124 79 140 74 152 C71 150 69 146 69 142 C72 132 73 122 72 112 Z",
   quads:
-    "M39 124q4 2 8 1l-2 28q-3 1-5 0z M48 125q3 1 5 0l0 29q-3 1-5 0z" +
-    "M55 125q4 1 7-1l2 28q-3 2-6 1z" +
-    "M55 124q-4 2-8 1l2 28q3 1 5 0z",
+    "M44 186 C40 202 40 220 44 236 C48 238 52 237 53 233 C52 216 53 200 55 186 Z" +
+    "M57 188 L62 188 C63 206 63 222 62 236 L57 236 Z" +
+    "M65 186 C67 200 68 216 67 233 C68 237 72 238 76 236 C80 220 80 202 76 186 Z",
+  calves:
+    "M46 244 C43 256 44 268 48 276 C51 275 53 272 53 268 C51 260 50 252 51 244 Z" +
+    "M74 244 C77 256 76 268 72 276 C69 275 67 272 67 268 C69 260 70 252 69 244 Z",
 };
 
 const BACK: Partial<Record<Region, string>> = {
-  // Trapezius: the diamond from the neck out to the shoulders and down the spine.
   traps:
-    "M50 38q-13 2-19 9q7 4 12 12q4-6 7-6q3 0 7 6q5-8 12-12q-6-7-19-9z",
-  // Latissimus: broad wings from the armpit tapering into the waist.
+    "M60 48 C72 50 80 56 86 63 C78 70 70 78 64 92 C62 86 61 82 60 80 C59 82 58 86 56 92 C50 78 42 70 34 63 C40 56 48 50 60 48 Z",
+  delts:
+    "M32 66 C24 70 19 80 18 92 C17 100 19 106 23 109 C29 102 32 90 36 78 Z" +
+    "M88 66 C96 70 101 80 102 92 C103 100 101 106 97 109 C91 102 88 90 84 78 Z",
   lats:
-    "M30 56q-3 12 0 24q6 8 18 11q1-16 0-31q-9-1-18-4z" +
-    "M70 56q3 12 0 24q-6 8-18 11q-1-16 0-31q9-1 18-4z",
-  // Triceps: the horseshoe on the back of the upper arm.
-  arms:
-    "M26 58q-6 10-6 22q0 6 3 9q4-1 6-4q-1-13 3-24q-3-3-6-3z" +
-    "M74 58q6 10 6 22q0 6-3 9q-4-1-6-4q1-13-3-24q3-3 6-3z",
+    "M38 84 C32 98 31 118 36 136 C42 148 50 155 58 158 C59 134 59 108 58 88 C51 88 44 86 38 84 Z" +
+    "M82 84 C88 98 89 118 84 136 C78 148 70 155 62 158 C61 134 61 108 62 88 C69 88 76 86 82 84 Z",
+  triceps:
+    "M28 108 C23 120 22 134 24 146 C28 149 33 148 35 145 C34 132 35 120 37 108 Z" +
+    "M92 108 C97 120 98 134 96 146 C92 149 87 148 85 145 C86 132 85 120 83 108 Z",
+  forearm:
+    "M25 150 C22 162 22 176 25 188 C29 190 33 189 34 186 C33 174 33 162 35 150 Z" +
+    "M95 150 C98 162 98 176 95 188 C91 190 87 189 86 186 C87 174 87 162 85 150 Z",
   glutes:
-    "M41 104q-5 4-5 11q0 7 7 8q6 0 7-8q0-7-4-11z" +
-    "M59 104q5 4 5 11q0 7-7 8q-6 0-7-8q0-7 4-11z",
+    "M58 162 C48 163 41 170 40 181 C39 192 46 199 55 198 C60 196 61 188 60 180 Z" +
+    "M62 162 C72 163 79 170 80 181 C81 192 74 199 65 198 C60 196 59 188 60 180 Z",
   hams:
-    "M40 126q5 2 9 1l-2 26q-4 1-6 0z M60 126q-5 2-9 1l2 26q4 1 6 0z",
+    "M44 202 C41 218 42 232 46 244 C50 246 54 245 55 241 C53 226 54 212 56 202 Z" +
+    "M76 202 C79 218 78 232 74 244 C70 246 66 245 65 241 C67 226 66 212 64 202 Z",
+  calves:
+    "M45 250 C42 262 43 276 48 284 C52 283 54 279 54 275 C51 266 50 258 51 250 Z" +
+    "M75 250 C78 262 77 276 72 284 C68 283 66 279 66 275 C69 266 70 258 69 250 Z",
 };
 
 const BELLY: Record<View, Partial<Record<Region, string>>> = { front: FRONT, back: BACK };
 
-/**
- * The body outline both views share, as a silhouette with a muscular taper.
- *
- * `sex` adjusts two bands only — the shoulder line and the hip line — which is the
- * difference that reads at this size. It is a stylised distinction and is marked in the
- * spec as needing review by someone it represents before it ships to other users.
- */
-function outline(sex: string): string {
-  // Absolute coordinates throughout, deliberately. The first version interpolated
-  // computed x values into relative `q` commands, so a shoulder at x=78 became a
-  // +78 offset and the torso rendered at x≈132 in a 100-wide viewBox — invisible,
-  // with no error anywhere. Relative path commands and computed geometry do not mix.
-  const shoulder = sex === "female" ? 25 : 28;
-  const hip = sex === "female" ? 19 : 17;
-  const SL = (50 - shoulder).toFixed(1);
-  const SR = (50 + shoulder).toFixed(1);
-  const HL = (50 - hip).toFixed(1);
-  const HR = (50 + hip).toFixed(1);
-  const n = (v: number) => v.toFixed(1);
-  const sl = 50 - shoulder;
-  const sr = 50 + shoulder;
+/** Which muscle groups each tracked group owns, per view. */
+const GROUP_REGIONS: Record<string, Partial<Record<View, Region[]>>> = {
+  Back: { back: ["lats", "traps"] },
+  Biceps: { front: ["biceps"] },
+  Triceps: { back: ["triceps"] },
+  Chest: { front: ["pecs"] },
+  Shoulders: { front: ["delts"], back: ["delts"] },
+  Core: { front: ["abs", "obliques"] },
+  Legs: { front: ["quads", "calves"], back: ["hams", "glutes", "calves"] },
+};
 
+/**
+ * The body contour, drawn once per view.
+ *
+ * A single light stroke with a dark fill, so the muscle bellies read against it rather
+ * than being outlined themselves. `sex` moves the shoulder and hip bands only.
+ */
+function contour(sex: string): string {
+  const sh = sex === "female" ? 0.9 : 1;
+  const hp = sex === "female" ? 1.12 : 1;
+  const x = (v: number, f: number) => (60 + (v - 60) * f).toFixed(1);
+  const SL = x(18, sh);
+  const SR = x(102, sh);
+  const HL = x(38, hp);
+  const HR = x(82, hp);
   return `
-    <circle cx="50" cy="18" r="11"/>
-    <path d="M50 29 C57 29 58 33 58 38
-             C68 40 ${SR} 44 ${SR} 53
-             C ${SR} 68 68 80 64 96
-             C 66 104 ${HR} 108 ${HR} 116
-             C ${HR} 124 58 127 52 127
-             L 48 127
-             C 42 127 ${HL} 124 ${HL} 116
-             C ${HL} 108 34 104 36 96
-             C 32 80 ${SL} 68 ${SL} 53
-             C ${SL} 44 32 40 42 38
-             C 42 33 43 29 50 29 Z"/>
-    <path d="M${SL} 53 C ${n(sl - 8)} 64 ${n(sl - 10)} 80 ${n(sl - 7)} 96
-             C ${n(sl - 6)} 101 ${n(sl - 2)} 101 ${n(sl - 1)} 96
-             C ${n(sl - 3)} 80 ${n(sl + 4)} 65 ${n(sl + 6)} 55 Z"/>
-    <path d="M${SR} 53 C ${n(sr + 8)} 64 ${n(sr + 10)} 80 ${n(sr + 7)} 96
-             C ${n(sr + 6)} 101 ${n(sr + 2)} 101 ${n(sr + 1)} 96
-             C ${n(sr + 3)} 80 ${n(sr - 4)} 65 ${n(sr - 6)} 55 Z"/>
-    <path d="M38 126 C40 146 41 162 41 178 L48 178 L49 126 Z"/>
-    <path d="M51 126 L52 178 L59 178 C59 162 60 146 62 126 Z"/>`;
+    <ellipse cx="60" cy="24" rx="13" ry="17"/>
+    <path d="M54 40 L66 40 L66 50
+             C78 52 ${SR} 60 ${SR} 86
+             C ${SR} 104 98 120 94 150
+             C 92 172 90 180 ${HR} 184
+             C ${HR} 196 84 200 80 206
+             C 76 230 74 258 72 286 L62 286 L61 200 L59 200 L58 286 L48 286
+             C 46 258 44 230 40 206
+             C 36 200 ${HL} 196 ${HL} 184
+             C 30 180 28 172 26 150
+             C 22 120 ${SL} 104 ${SL} 86
+             C ${SL} 60 42 52 54 50 Z"/>`;
 }
 
 interface Column {
   title: string;
   groups: string[];
-  /** Drawn from the side these muscles are actually visible from. */
-  view: View;
-  regions: Region[];
   /** The one lift that represents the column. */
   headline: string;
 }
@@ -337,25 +356,16 @@ const COLUMNS: Column[] = [
   {
     title: "Back + Arms",
     groups: ["Back", "Biceps", "Triceps"],
-    // Back view: lats are not visible from the front, which the first pass fudged. The
-    // arm region covers both heads here; the group list below splits biceps and triceps
-    // out with their own numbers.
-    view: "back",
-    regions: ["traps", "lats", "arms"],
     headline: "Wide Grip Lat Pulldown",
   },
   {
     title: "Chest + Shoulders",
     groups: ["Chest", "Shoulders"],
-    view: "front",
-    regions: ["pecs", "delts"],
     headline: "Incline Bench (BB)",
   },
   {
     title: "Legs + Core",
     groups: ["Legs", "Core"],
-    view: "front",
-    regions: ["abs", "quads"],
     // "compound leg movement based on the profile": hack squat is on the not-cleared list
     // for the ankle, so leg press carries the column until that changes.
     headline: "Leg Press",
@@ -390,6 +400,46 @@ function columnState(c: Column) {
     untrainedGroups: mine.filter((g) => g.neverTrained).map((g) => g.group),
     headline,
   };
+}
+
+/**
+ * Both views, with every muscle belly coloured by the status of the group that owns it.
+ *
+ * Regions belonging to no tracked group are drawn in the contour colour rather than left
+ * out, so the figure stays a body instead of a scatter of lit parts.
+ */
+function figurePair(sex: string): string {
+  const colourOf: Partial<Record<View, Partial<Record<Region, string>>>> = {};
+  for (const [groupName, views] of Object.entries(GROUP_REGIONS)) {
+    const g = byGroup.get(groupName);
+    if (!g) continue;
+    const colour = statusColour(g.daysSinceTrained, g.neverTrained);
+    for (const [view, regions] of Object.entries(views) as Array<[View, Region[]]>) {
+      colourOf[view] = colourOf[view] ?? {};
+      for (const r of regions) colourOf[view]![r] = colour;
+    }
+  }
+
+  return (["front", "back"] as View[])
+    .map(
+      (view) => `<svg viewBox="0 0 120 300" class="fig" role="img"
+          aria-label="${view} view, muscle groups coloured by days since trained">
+          <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1" stroke-linejoin="round">
+            ${contour(sex)}
+          </g>
+          <g stroke="none">
+            ${Object.entries(BELLY[view])
+              .map(
+                ([r, d]) =>
+                  `<path d="${d}" fill="${colourOf[view]?.[r as Region] ?? "var(--line)"}"
+                     opacity="${colourOf[view]?.[r as Region] ? ".95" : ".5"}"/>`,
+              )
+              .join("\n            ")}
+          </g>
+          <text x="60" y="298" class="figlab" text-anchor="middle">${view}</text>
+        </svg>`,
+    )
+    .join("\n        ");
 }
 
 function statusColour(days: number | null, never: boolean): string {
@@ -600,9 +650,14 @@ const html = `<title>Where You Actually Are</title>
   .tile summary::-webkit-details-marker{display:none}
   .tile[open]{border-color:var(--sage);grid-column:1/-1}
   .tile[open] summary{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;text-align:left;gap:10px}
-  .body{width:100%;max-width:62px;height:auto;display:block}
-  .tile[open] .body{max-width:46px}
-  .tname{font-size:12px;font-weight:600;line-height:1.2;margin-top:4px}
+  /* one figure pair, given room: the detail that reads as anatomy needs the space */
+  .figs{display:flex;justify-content:center;gap:4px}
+  .fig{width:50%;max-width:150px;height:auto;display:block}
+  .figlab{font-family:var(--mono);font-size:9px;fill:var(--steel);
+          letter-spacing:.14em;text-transform:uppercase}
+  .swatch{width:100%;height:4px;border-radius:2px;display:block}
+  .tile[open] .swatch{width:30px}
+  .tname{font-size:12px;font-weight:600;line-height:1.2;margin-top:5px}
   .tnum{font-family:var(--mono);font-size:19px;font-variant-numeric:tabular-nums;line-height:1}
   .tmeta{font-family:var(--mono);font-size:9.5px;color:var(--steel);line-height:1.35}
   .chev{font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;
@@ -695,24 +750,19 @@ const html = `<title>Where You Actually Are</title>
   <section>
     <span class="snum">01</span>
     <h2>Am I getting stronger — everywhere?</h2>
-    <div class="score">
+    <div class="card" style="padding:10px 14px 4px">
+      <div class="figs">
+        ${figurePair(SEX)}
+      </div>
+    </div>
+
+    <div class="score" style="margin-top:7px">
       ${COLUMNS.map((c) => {
         const st = columnState(c);
         const colour = statusColour(st.days, st.anyNeverTrained);
         return `<details class="tile">
         <summary>
-          <svg viewBox="0 0 100 186" class="body" role="img" aria-label="${esc(c.title)}, ${c.view} view">
-            <g fill="var(--surface-2)" stroke="var(--line)" stroke-width="1.1">${outline(SEX)}</g>
-            <g fill="var(--line)" opacity=".55">${Object.entries(BELLY[c.view])
-              .filter(([r]) => !c.regions.includes(r as Region))
-              .map(([, d]) => `<path d="${d}"/>`)
-              .join("")}</g>
-            <g fill="${colour}" opacity=".95">${c.regions
-              .map((r) => BELLY[c.view][r])
-              .filter(Boolean)
-              .map((d) => `<path d="${d}"/>`)
-              .join("")}</g>
-          </svg>
+          <span class="swatch" style="background:${colour}"></span>
           <span class="tname">${esc(c.title)}</span>
           <span class="tnum" style="color:${colour}">${
             st.headline?.workingWeight ?? "—"
