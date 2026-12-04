@@ -44,6 +44,9 @@
   .ci b{font-size:13px;font-weight:600;line-height:1.25;display:block}
   .ci span{font-family:var(--mono);font-size:10px;letter-spacing:.08em;
            text-transform:uppercase;color:var(--steel)}
+  /* Not yet due: information, not a control. Dimmer border and no pointer affordance. */
+  .ci.quiet{border-color:var(--line)}
+  .ci.quiet b{color:var(--muted)}
   .ci .pill{margin-left:auto;border:1px solid var(--clay);border-radius:999px;
             padding:6px 11px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;
             text-transform:uppercase;color:var(--clay);white-space:nowrap}
@@ -186,13 +189,12 @@
     </label>
   </div>
 
-  <a class="ci" href="#">
+  <div class="ci quiet">
     <span>
       <b>Check in Sun</b>
       <span>2 days away · builds week 15</span>
     </span>
-    <span class="pill">Remind me</span>
-  </a>
+  </div>
 
   <div class="hero">
     <span class="tag">Fri · today · done</span>

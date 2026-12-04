@@ -357,3 +357,42 @@ the alternatives I was weighing.
 **A layout bug found in the same pass.** The strip was a fixed seven-column grid, but this
 plan is a four-day mid-week replan, so the cells were squeezed into the left four-sevenths
 of the screen. Columns now match the days the plan actually covers.
+
+## Review round 3 — two questions, and a control removed
+
+**"What does Remind me do?"** Nothing, and he was right to ask. There is no mail service,
+no scheduler and no service worker, so a web app cannot notify anyone — the pill was a
+label over a void. That is the same objection he raised about the nutrition buttons on the
+dashboard, and shipping it here would be the identical mistake with a different word on it.
+
+So the pill is gone until the day it is due. Before then the row is information and looks
+like information: dimmer border, no pointer affordance. On the day, or once overdue, the
+button appears and has somewhere real to go, since `/plan` already generates the week.
+
+A real reminder is separate work, and the order I would take it:
+
+1. **An `.ics` download.** No backend, works on desktop and phone, and the calendar handles
+   the reminder natively. It also connects to the add-to-calendar idea already on the list,
+   and to `day_preferences.usual_time`, which exists for exactly that purpose.
+2. **Email**, which needs a service plus a scheduler to fire at the right hour.
+3. **Web push**, which does work in browsers — including iOS Safari — but needs a service
+   worker, a permission prompt, a server holding the subscription, and on iOS the site
+   installed to the home screen. Most moving parts for a four-user app.
+
+**"Should the top bar be a different colour?"** My recommendation: no, and the generic
+advice an earlier reply gave does not apply here — it talked about tinting over white, logos
+and nav links, none of which this screen has.
+
+Three specific reasons:
+
+- **It is not a navigation bar.** It is two mono labels, a name and a week number.
+  Colouring it would make it look like chrome that does something, when it does nothing.
+- **The page already spends its boldness once.** The sage hero is the single saturated
+  element and the thing the eye should land on. A coloured bar above it becomes a second
+  focal point competing with the content, which is how a page starts feeling busy without
+  anything being added.
+- **Navigation lives at the bottom** on this app, in the tab bar. That is where chrome
+  belongs on a phone, and it is already there.
+
+If the top needs more identity, the check-in row immediately below already introduces clay
+as a second accent and earns it by carrying information. That is the place to put colour.

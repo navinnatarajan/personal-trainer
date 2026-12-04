@@ -239,11 +239,28 @@ const CHECKIN = (() => {
     (new Date(`${cell.date}T00:00:00Z`).getTime() - new Date(`${TODAY}T00:00:00Z`).getTime()) /
       86_400_000,
   );
+  /*
+   * No button before the day, deliberately.
+   *
+   * The first version put a "Remind me" pill here and it was asked, fairly, what it would
+   * actually do — the answer being nothing: there is no mail service, no scheduler, and no
+   * service worker, so a web app cannot notify anyone. A control with nothing behind it is
+   * exactly what was objected to on the nutrition card, and shipping one here would be the
+   * same mistake with a different label.
+   *
+   * So until it is due the row is information and reads as information. The button appears
+   * on the day, and it has somewhere real to go: /plan already generates the week.
+   *
+   * A real reminder is a separate piece of work. An .ics download is the honest first
+   * version — no backend, works on desktop and phone, and it connects to the
+   * add-to-calendar idea already on the list. Email needs a service plus a scheduler; web
+   * push needs a service worker and, on iOS, the site installed to the home screen.
+   */
   if (days > 0) {
     return {
       label: `Check in ${cell.dow}`,
       sub: `${days} day${days === 1 ? "" : "s"} away · builds week ${plan.week_number + 1}`,
-      cta: "Remind me",
+      cta: null,
     };
   }
   return {
@@ -416,6 +433,9 @@ const html = `<title>Lift</title>
   .ci b{font-size:13px;font-weight:600;line-height:1.25;display:block}
   .ci span{font-family:var(--mono);font-size:10px;letter-spacing:.08em;
            text-transform:uppercase;color:var(--steel)}
+  /* Not yet due: information, not a control. Dimmer border and no pointer affordance. */
+  .ci.quiet{border-color:var(--line)}
+  .ci.quiet b{color:var(--muted)}
   .ci .pill{margin-left:auto;border:1px solid var(--clay);border-radius:999px;
             padding:6px 11px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;
             text-transform:uppercase;color:var(--clay);white-space:nowrap}
@@ -528,13 +548,20 @@ const html = `<title>Lift</title>
   </div>
 
   ${CHECKIN
-    ? `<a class="ci" href="#">
+    ? CHECKIN.cta
+      ? `<a class="ci" href="#">
     <span>
       <b>${esc(CHECKIN.label)}</b>
       <span>${esc(CHECKIN.sub)}</span>
     </span>
     <span class="pill">${esc(CHECKIN.cta)}</span>
   </a>`
+      : `<div class="ci quiet">
+    <span>
+      <b>${esc(CHECKIN.label)}</b>
+      <span>${esc(CHECKIN.sub)}</span>
+    </span>
+  </div>`
     : ""}
 
   ${
