@@ -483,3 +483,34 @@ decision and restating it here would be a second copy of the rule.
 ### Still open
 
 Item 7, the dashboard. Design spec in `PLAN-review-dashboard.md`.
+
+## A derivation nothing renders is indistinguishable from one never written
+
+**2026-12-05** — `findNeglectedMuscleGroups` was built, tested, and had no call site in the
+prompt. `checkActual` was implemented on every principle and nothing on `/review` called it.
+Both passed CI the whole time. In each case the tested unit was real and the feature did not
+exist, and nothing in the test suite could tell the difference.
+
+What found them was rendering the actual prompt against the live database and reading it,
+which is the same technique that caught four structural bugs in the mockups. Writing the
+derivation is not the deliverable; the deliverable is the rendered output, and it has to be
+looked at.
+
+## Silence is not proof a check ran
+
+**2026-12-05** — `checkActual` produced no consecutive-day findings on real history. That
+was correct — no two training days shared a muscle group — but "clean" and "not wired" look
+identical from outside, and the only reason it could be trusted was a test added afterwards
+proving the check fires on back-to-back days sharing a group. A passing negative result needs
+a matching positive one, or it is not a result.
+
+## The type checker found a bug the test would have confirmed
+
+**2026-12-05** — Moving `performedSessionGroups` out of `app/review/page.tsx` into
+`lib/lift/review.ts` for testability immediately surfaced that history dates are `Date`
+objects, where the inline version's `String(date).slice(0, 10)` yields `"Mon Dec 07"` —
+which compares and sorts as garbage without ever throwing. A test written against the inline
+version would have passed, because it would have used string dates.
+
+The lesson generalises past this bug: code in a page file is unexercised by the type checker's
+callers and by tests alike, so logic worth getting right does not belong in one.

@@ -1,18 +1,43 @@
-# Pick up here — 2026-12-04
+# Pick up here — 2026-12-05
 
-Written to close the day with credits running low. Everything below is committed and
-pushed; nothing is half-built.
+Everything below is committed and pushed; nothing is half-built.
 
 ## State
 
 | | |
 |---|---|
-| Migrations | 19, all applied live |
-| Tests | 196 unit, passing; `tsc` and `eslint` clean |
+| Migrations | 21, all applied live |
+| Tests | 283 unit, passing; `tsc` and `eslint` clean |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
-## Shipped today
+## Shipped 5 Dec
+
+**The training principles, as a module rather than prose.** `lib/coach/principles.ts` holds
+five principles, each carrying its statement, its reasoning, and up to two checkers:
+`checkPlan` runs against a generated plan, `checkActual` against what was performed. The
+same sentence therefore guides design and reviews reality, and no principle can be
+aspirational text that nothing tests. Nothing blocks — findings are warnings the model is
+told to answer, because a hard block on frequency makes a three-day week unplannable.
+
+**Sessions per week, and the split table as data.** `lib/coach/splits.ts` encodes the
+days→split mapping he supplied, plus the capacity maths that session duration forced:
+a 30-minute session fits about four exercises, so three short days is 36 sets against a
+40-set floor for the primary four. The callout says so and costs the fix ("add one more
+day → 54") rather than just objecting. Overridable, as asked.
+
+**Lift and Review both wired** from their reviewed mockups, replacing the scrolling text
+with a seven-day strip and one detail card. Any day is selectable, so Friday's session can
+be done on Thursday.
+
+**Protein, calorie and activity logging** (`0021`). Taps, not number entry. Buckets store
+as buckets — no reconstructed midpoints anywhere.
+
+**The two derivations that existed but nothing rendered** are now wired:
+`findNeglectedMuscleGroups` into the coach prompt, and `checkActual` onto `/review`. Both
+were proven by running them against the live database, not by a passing test.
+
+## Shipped 4 Dec
 
 **Three bugs from the gym session.**
 
@@ -52,20 +77,18 @@ unplanned session invisible to a plan-scoped query, and a chip whose radio had n
 
 ## Next, in order
 
-1. **Wire the Lift mockup into `app/page.tsx`.** Biggest remaining UI job. The mockup is
-   the spec: one detail card driven by a seven-day strip, week grouped into up next /
-   missed / done / free, check-in reminder. Note the check-in CTA only appears on or after
-   the day — no dead control before it.
-2. **Wire `docs/design/review.html` into `app/review/page.tsx`.** Derivations already exist
-   and are tested (`lib/coach/muscle-balance.ts`); this is presentation only.
-3. **Protein and calorie taps** on Lift. `lib/nutrition/buckets.ts` is built and tested and
-   has no consumer yet — this is the consumer. Four protein buckets in grams, three calorie
-   buckets against the day's target. Store the bucket, never a midpoint.
-4. **Activity logging.** New table. The payoff is bigger than the feature: it finally gives
-   the coach his **PT days**, which the stored rule *"never schedule leg press the day after
-   PT"* has never been able to use because `user_activities` is empty.
-5. **`findNeglectedMuscleGroups` into the prompt.** The derivation exists and is tested; it
-   is not yet rendered into the context block. One call site.
+1. **Generate a plan and read it.** Everything above changes what the model sees — the
+   principles, the split and capacity advice, logged activity, muscle-group gaps — and none
+   of it has yet produced a plan. The acceptance test is whether the week note answers the
+   findings rather than ignoring them, and whether the capacity advice appears when it
+   should.
+2. **Log a session with the new Lift screen in the gym.** The screen is wired and typechecks;
+   it has not been used standing at a rack.
+3. **Per-group set counts as a displayed metric.** Still open, and deliberately so: capacity
+   is derivable, allocation is not. Two attempts at a model for it were made up — a fudge
+   factor, then invented templates that pinned shoulders at 6 sets regardless of the split.
+   Do not invent a third. Either measure it from real weeks or leave it out.
+4. **Reminders**, still deferred — see below.
 
 ## Deferred with reasons
 
@@ -87,8 +110,10 @@ unplanned session invisible to a plan-scoped query, and a chip whose radio had n
 
 ## Two things only he can supply
 
-- **PT days.** The stored correction rule cannot fire without them, and two Tuesdays in the
-  export is not a schedule. Guessing causes real harm, since the rule governs leg press.
+- **PT days** — but the app can now receive them. `activity_log` exists, PT is first in the
+  picker on Lift, and the prompt renders logged activity as weekday + how long ago. The rule
+  *"never schedule leg press the day after PT"* fires as soon as he taps a PT day. Still do
+  not guess the dates: the rule governs leg press and a wrong guess causes real harm.
 - **Whether 2 Dec's numbers are recoverable.** It is recorded as attendance only.
 
 ## Gotchas worth not rediscovering
@@ -103,3 +128,9 @@ unplanned session invisible to a plan-scoped query, and a chip whose radio had n
   imports TypeScript uses.
 - Backticks inside a template literal terminate it. An HTML comment containing a word in
   backticks cost twenty minutes.
+- `assembleCoachContext` takes `(db, opts)` with `opts.userId`, not `(db, userId, opts)`,
+  and it truncates history to `windowWeeks`. Any derivation that asks for a longer window
+  than the context loaded reports the missing sessions as missing training. Read the window
+  from `ctx.windowWeeks` rather than writing a literal.
+- History dates arrive as `Date`, not strings. `String(d).slice(0, 10)` yields `"Mon Dec
+  07"`, which compares and sorts as garbage without throwing.

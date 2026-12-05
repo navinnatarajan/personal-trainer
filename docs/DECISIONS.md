@@ -703,3 +703,57 @@ day.
 synthesising timestamps would have invented a clock, and dropping the duration would have
 lost the single number the app's time-budget premise rests on. The coach's median session
 length had been null for the entire life of the app; it now reads 34 minutes.
+
+## Capacity is derivable; allocation is not
+
+**2026-12-05** — Session duration had to enter the split guidance: three days of 30 minutes
+is not a full-body week, and saying "3 days → full body" without that is advice that
+cannot be followed. The honest part is arithmetic — a 30-minute session fits about four
+exercises at three sets each, so three short days is 36 sets against a 40-set floor for the
+primary four, and the callout can therefore cost the fix ("add one more day → 54") instead
+of just objecting.
+
+The dishonest part was attempted twice before being abandoned. First a fudge factor, then
+per-split templates, both invented — the templates pinned shoulders at six sets regardless
+of the split, which is not a thing anyone measured. **How many sets a specific muscle should
+get in a specific split is not derivable from anything this app knows.** The line is now
+drawn: capacity in code, allocation to the model, and per-group set counts stay off the
+dashboard until there are real weeks to measure rather than a model to invent.
+
+## Principles are checkers, not prose
+
+**2026-12-05** — The ask was for guiding principles shown at design time and at the end-of-
+week review. The cheap version is a paragraph in the system prompt and a paragraph on the
+dashboard, which drift apart the first time one is edited.
+
+Instead each principle is an object carrying its statement, its reasoning, and up to two
+functions: `checkPlan` against a generated plan, `checkActual` against what was performed.
+`renderPrinciples()` builds the prompt text from the same objects, so the figures quoted to
+the model come from the function the checks use and cannot disagree with it. The consequence
+worth stating: no principle can exist as text that nothing tests, and a principle that
+cannot be checked either way does not get added.
+
+Nothing blocks. Findings are warnings the model is told to answer, because a hard frequency
+block makes a three-day week unplannable — worse than an imperfect plan.
+
+## Buckets stay buckets
+
+**2026-12-05** — Protein is logged as one of four buckets rendered in grams ("150-189 g"),
+not a percentage and not a yes/no. Both rejected alternatives came from the same user
+observation: 160 g against a 190 g target is a good day, so yes/no throws away the
+distinction that matters, and a percentage makes the user compute 90% of 190 standing in a
+kitchen.
+
+Nothing anywhere reconstructs a gram figure from a bucket. A midpoint would be a number he
+never gave, and every average downstream would inherit it. The Review scorecard therefore
+reports "hit or solid on 4 of 9 days" rather than an average intake, which is less precise
+and the only honest option.
+
+## Two windows that must agree should not be two numbers
+
+**2026-12-05** — `/review` derived its own four-week window while `assembleCoachContext`
+truncates history to `windowWeeks`. Verified against live data: asking for twelve weeks
+while the context had loaded four reported every primary group as badly under-trained —
+the sessions were missing, not the training, and the output was indistinguishable from a
+real finding. The window is now read from `ctx.windowWeeks`. The general form: a derivation
+that filters a window must take it from whatever loaded the data, never restate it.
