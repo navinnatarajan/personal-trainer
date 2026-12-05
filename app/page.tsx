@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { todayInTimezone } from "@/lib/coach/assemble";
 import { TabBar } from "@/components/tab-bar";
+import { WeightInput } from "@/components/weight-input";
 import { SessionCard, type SessionSummary } from "@/components/session-card";
 
 /**
@@ -123,6 +124,32 @@ export default async function HomePage() {
     ]),
   );
   const todayState = todaySession?.id ? stateOf.get(todaySession.id) ?? null : null;
+
+  /*
+   * Today's weight and the one before it.
+   *
+   * On this screen because it is the one the app opens on, and because it is the highest
+   * value per tap in the whole product: fifteen weeks of readings answered the question a
+   * food diary was meant to answer, from five numbers rather than a hundred.
+   */
+  const { data: weights, error: weightError } = await supabase
+    .from("body_metrics")
+    .select("date, weight_lbs")
+    .eq("user_id", user.id)
+    .not("weight_lbs", "is", null)
+    .order("date", { ascending: false })
+    .limit(2);
+  if (weightError) {
+    throw new Error(`Could not load your weight log: ${weightError.message}. Reload and try again.`);
+  }
+  const rows = (weights ?? []).map((w) => ({
+    date: w.date as string,
+    lbs: Number(w.weight_lbs),
+  }));
+  const todayWeight = rows.find((r) => r.date === today) ?? null;
+  // The most recent reading that is not today's, so the comparison is against a different
+  // day rather than against itself.
+  const priorWeight = rows.find((r) => r.date !== today) ?? null;
   const todayDone = todayState?.status === "completed";
   const todayRunning = todayState?.status === "active" || todayState?.status === "paused";
 
@@ -173,6 +200,11 @@ export default async function HomePage() {
             </div>
             {/* Open by default: this is the session you are about to do. */}
             <SessionCard session={todaySession} defaultOpen accent="sage" />
+            <WeightInput
+              todayLbs={todayWeight?.lbs ?? null}
+              previousLbs={priorWeight?.lbs ?? null}
+              previousDate={priorWeight?.date ?? null}
+            />
           </>
         ) : (
           <div className="flex flex-col gap-2 rounded-[20px] border border-line bg-card p-5">
@@ -182,8 +214,22 @@ export default async function HomePage() {
             <div className="font-display text-[26px] font-semibold uppercase leading-none tracking-[-0.03em] text-bone">
               Rest day
             </div>
-            <p className="text-[13px] text-muted">Nothing scheduled. Next up below.</p>
+            <p className="text-[13px] text-muted">
+              Nothing scheduled. Still worth weighing in.
+            </p>
           </div>
+        )}
+
+        {/*
+          Outside the branches on purpose: a rest day is the day it matters most, and it is
+          the one day there would otherwise be nothing at all to do here.
+        */}
+        {!todaySession && (
+          <WeightInput
+            todayLbs={todayWeight?.lbs ?? null}
+            previousLbs={priorWeight?.lbs ?? null}
+            previousDate={priorWeight?.date ?? null}
+          />
         )}
 
         {upcoming.length > 0 && (
