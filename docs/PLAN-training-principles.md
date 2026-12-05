@@ -394,3 +394,74 @@ thirty-minute session can really hold five exercises at a brisk pace, every figu
 shifts up by 20 percent. Worth checking against his actual sessions: the logger now records
 real rest intervals, and **his are running 134 to 246 seconds against a prescribed 90**,
 which suggests the opposite — that four exercises in thirty minutes is already optimistic.
+
+---
+
+# Built, 2026-12-05
+
+Everything in sections 5 through 8 is implemented, with one design correction found while
+building.
+
+## What shipped
+
+**`lib/coach/splits.ts`** — the days-to-split table as data, `weeklyCapacity` derived from
+the session-size rule the prompt has always stated, and three advice functions. 27 tests,
+covering every row of the table, the capacity figures this plan was argued from, both
+routes out of a shortfall costed, and the Sunday-into-Monday adjacency a naive date
+difference misses.
+
+**`lib/coach/principles.ts`** — five principles, each with the checkers described in §5.
+Verified against the live plan, which it reads exactly as computed by hand: *Back, Chest,
+Shoulders trained on both Thu and Fri, which are consecutive*, and *Biceps gets no direct
+work this week*. Findings carry the slug of the principle that produced them.
+
+**`renderPrinciples()` into the prompt**, replacing the prose that carried these rules, so
+the statement the model reads is the string the validator enforces. The prompt also states
+this week's recommendation and, where the chosen split costs something, instructs the model
+to build what was asked for and explain the cost in the week note.
+
+**Migration 0020, `profiles.sessions_per_week`.** Nullable rather than defaulted, since a
+default of four is indistinguishable from an answer. Asked immediately above the split in
+both onboarding and `/profile` — the moment its purpose is obvious. Set to 4 for him; the
+prompt now reads *"He intends 4 sessions a week. At 4 sessions the usual split is Upper /
+Lower"* rather than counting seven available days and recommending PPL.
+
+**`components/split-advice.tsx`**, shown beside the picker in both places, with the
+recommendation, the cost of the chosen split, the capacity shortfall and the spacing
+warning — and a line saying these are guidelines, not limits.
+
+## Two blocking errors turned into advice
+
+Onboarding *refused* push/pull/legs under three training days and upper/lower under two.
+Those are poor pairings, not impossible ones, and refusing them made the guideline a rule.
+Both are now callouts and the choice goes through, per the request: *"these can be
+guidelines, and call outs and the user can over ride if they really want to."*
+
+## The recorded validator bug is fixed
+
+A progression mismatch on an exercise named by one of his own rules is now reported as the
+override it is, quoting the rule, rather than as a fault. `Tricep Pushdown earned 52.5 lb
+but the plan says 45` became *"progression says 52.5 lb, the plan says 45 — overridden by
+your own rule, 'Hold Tricep Pushdown (Flat Bar) at 40-45 lb… progress it by reps, never by
+load'"*. Reporting obedience as an error teaches a reader to ignore the warnings.
+
+## A bug I introduced yesterday, found by the new checks
+
+Starring one lift per muscle group so the dashboard had something to show used
+`preference = 'anchor'`. That is a **planner constraint** meaning "must appear at least
+twice a week", designed for one or two lifts — and the validator duly reported four of the
+six as unmet, because **six anchors is twelve required appearances out of about sixteen
+exercise slots.**
+
+Two different ideas wearing one flag. The five extras are reverted to `favourite`, Lateral
+Raise stays the sole anchor — it is his v-taper lift and the documented motivating case —
+and the dashboard now derives its representative lift from whichever lift in the group has
+been trained most. The logs answer that better than a manual mark, and it self-maintains.
+
+## Still open
+
+- **Sets per muscle group per week** as a displayed metric. Distinct from the total volume
+  he removed as meaningless; his call whether it earns screen space.
+- **Tiering**, which his table made optional rather than necessary. Implemented as
+  primary-four-twice and arms-once, which is the tiering, so this is settled in practice
+  unless he wants all seven groups held to twice.

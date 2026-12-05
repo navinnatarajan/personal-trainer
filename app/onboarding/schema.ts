@@ -138,6 +138,14 @@ export const OnboardingSchema = z.object({
     .min(1, "Pick at least one goal")
     .max(3, "Three goals at most — more than that and nothing is a priority"),
   splitPreference: z.enum(["push_pull_legs", "upper_lower", "full_body", "coach_decides"]),
+  /**
+   * Sessions a week he intends to train, which drives the split recommendation.
+   *
+   * Nullable because it is possible to skip it, and a default would be indistinguishable
+   * from an answer — the recommendation then falls back to counting available days, with
+   * the caveat that availability is a ceiling rather than an intention.
+   */
+  sessionsPerWeek: z.number().int().min(1).max(7).nullable(),
 
   // --- the week ---
   days: z.array(DayPrefSchema).length(7),
@@ -172,16 +180,15 @@ export function crossFieldErrors(input: OnboardingInput): string[] {
     }
   }
 
-  // push/pull/legs genuinely needs the days to work; saying so beats generating a
-  // compromised week and letting the user wonder why it looks odd.
-  if (input.splitPreference === "push_pull_legs" && training.length < 3) {
-    errors.push(
-      "Push / Pull / Legs needs at least three training days. Pick another day, or choose Upper / Lower or Full body.",
-    );
-  }
-  if (input.splitPreference === "upper_lower" && training.length < 2) {
-    errors.push("Upper / Lower needs at least two training days.");
-  }
+  /*
+   * The split-versus-days mismatch is no longer a blocking error.
+   *
+   * It used to refuse push/pull/legs under three days and upper/lower under two. Those are
+   * poor pairings rather than impossible ones, and blocking them makes the rule a rule:
+   * "these can be guidelines, and call outs and the user can over ride if they really want
+   * to." The advice now appears beside the picker, with the cost named, and the choice goes
+   * through. See lib/coach/splits.ts — splitAdvice and capacityAdvice.
+   */
 
   for (const a of input.activities) {
     if (!a.name.trim()) errors.push("An activity needs a name.");

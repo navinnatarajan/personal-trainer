@@ -87,8 +87,18 @@ function plan(exerciseNames: string[]): WeekPlan {
   };
 }
 
+/*
+ * Scoped to the ordering concern.
+ *
+ * A bare /core/i filter now also catches "[group-frequency] Core gets no direct work this
+ * week", which is a different principle doing its job correctly — a session of three leg
+ * exercises genuinely has no core in it. These tests are about whether anything non-core
+ * follows core, so principle findings are excluded rather than asserted against.
+ */
 const coreWarnings = (names: string[]) =>
-  validatePlan(plan(names), context()).filter((w) => /core/i.test(w));
+  validatePlan(plan(names), context()).filter(
+    (w) => /core/i.test(w) && !w.startsWith("["),
+  );
 
 describe("core ordering", () => {
   it("accepts a session ending with two core movements", () => {

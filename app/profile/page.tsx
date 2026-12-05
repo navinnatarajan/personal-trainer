@@ -15,7 +15,7 @@ export default async function ProfilePage() {
       supabase
         .from("profiles")
         .select(
-          "display_name, goals, split_preference, checkin_dow, durable_constraints, training_level, gym_type, onboarded_at, tone",
+          "display_name, goals, split_preference, sessions_per_week, checkin_dow, durable_constraints, training_level, gym_type, onboarded_at, tone",
         )
         .eq("id", user.id)
         .maybeSingle(),
@@ -50,6 +50,7 @@ export default async function ProfilePage() {
           durableConstraints: profile.durable_constraints,
           goals: (profile.goals ?? []) as string[],
           splitPreference: profile.split_preference,
+          sessionsPerWeek: profile.sessions_per_week ?? null,
           tone: isTone(profile.tone) ? profile.tone : "professional",
           activities: (activities ?? []).map((a) => ({
             name: a.name,

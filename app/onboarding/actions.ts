@@ -60,6 +60,7 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
       style_preference: data.stylePreference,
       goals: data.goals,
       split_preference: data.splitPreference,
+      sessions_per_week: data.sessionsPerWeek,
       checkin_dow: data.checkinDow,
       durable_constraints: data.durableConstraints,
       onboarded_at: new Date().toISOString(),

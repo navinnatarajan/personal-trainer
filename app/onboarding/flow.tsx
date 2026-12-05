@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 
 import { completeOnboarding } from "./actions";
+import { SplitAdvice } from "@/components/split-advice";
+import type { Split } from "@/lib/coach/splits";
 import {
   COMMON_ACTIVITIES,
   COMMON_EXCLUSIONS,
@@ -418,11 +420,45 @@ function StepGoals({ data, set }: { data: OnboardingInput; set: Setter }) {
         </div>
       )}
 
+      {/*
+        Asked immediately before the split, because the number chooses the split and this
+        is the one moment where that question is concrete rather than abstract.
+      */}
+      <Field label="How many days a week do you want to train?">
+        <div className="grid grid-cols-6 gap-[6px]">
+          {[2, 3, 4, 5, 6, 7].map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => set("sessionsPerWeek", n)}
+              aria-pressed={data.sessionsPerWeek === n}
+              className={`rounded-[10px] border py-2.5 font-mono text-[13px] font-semibold ${
+                data.sessionsPerWeek === n
+                  ? "border-sage bg-sage text-ink"
+                  : "border-line bg-card-2 text-muted"
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      </Field>
+
       <Field label="How do you want the week split?">
         <Radios
           options={SPLITS}
           value={data.splitPreference}
           onChange={(v) => set("splitPreference", v as OnboardingInput["splitPreference"])}
+        />
+        <SplitAdvice
+          split={data.splitPreference as Split}
+          sessionsPerWeek={
+            data.sessionsPerWeek ?? data.days.filter((d) => d.canTrain).length
+          }
+          dayBudgets={data.days
+            .filter((d) => d.canTrain && d.durationMin !== null)
+            .map((d) => d.durationMin as number)}
+          dows={data.days.filter((d) => d.canTrain).map((d) => d.dow)}
         />
       </Field>
     </>

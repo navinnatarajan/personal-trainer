@@ -1,6 +1,8 @@
 "use client";
 
 import { isTone, TONE_BLURB, TONE_LABEL, TONES } from "@/lib/coach/tone";
+import { SplitAdvice } from "@/components/split-advice";
+import type { Split } from "@/lib/coach/splits";
 
 import { useState, useTransition } from "react";
 
@@ -375,6 +377,36 @@ export function ProfileScreen({
           </div>
         )}
 
+        {/*
+          Sessions per week sits immediately above the split, because that is the moment
+          its purpose is obvious: the number chooses the split, and asking it here turns an
+          abstract question about training philosophy into a concrete one.
+        */}
+        <Label>Sessions a week</Label>
+        <div className="grid grid-cols-6 gap-[6px]">
+          {[2, 3, 4, 5, 6, 7].map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => update({ sessionsPerWeek: n })}
+              aria-pressed={edits.sessionsPerWeek === n}
+              className={`rounded-[10px] border py-2.5 font-mono text-[13px] font-semibold ${
+                edits.sessionsPerWeek === n
+                  ? "border-sage bg-sage text-ink"
+                  : "border-line bg-card-2 text-muted"
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        {edits.sessionsPerWeek === null && (
+          <p className="mt-1.5 text-[12px] leading-snug text-steel">
+            Not set. The coach counts your available days instead, which is a ceiling rather
+            than what you intend to do.
+          </p>
+        )}
+
         <Label>Split</Label>
         <div className="grid grid-cols-2 gap-[6px]">
           {SPLITS.map((s) => (
@@ -394,6 +426,16 @@ export function ProfileScreen({
           ))}
         </div>
 
+        <SplitAdvice
+          split={edits.splitPreference as Split}
+          sessionsPerWeek={
+            edits.sessionsPerWeek ?? edits.days.filter((d) => d.canTrain).length
+          }
+          dayBudgets={edits.days
+            .filter((d) => d.canTrain && d.durationMin !== null)
+            .map((d) => d.durationMin as number)}
+          dows={edits.days.filter((d) => d.canTrain).map((d) => d.dow)}
+        />
 
         <Label>Coaching voice</Label>
         <div className="grid grid-cols-2 gap-[6px]">

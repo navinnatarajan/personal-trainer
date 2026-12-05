@@ -75,6 +75,7 @@ export interface ProfileEdits {
   durableConstraints: string | null;
   goals: string[];
   splitPreference: string;
+  sessionsPerWeek: number | null;
   tone: string;
   activities: Array<{ name: string; dows: number[]; intensity: string }>;
 }
@@ -101,6 +102,12 @@ export async function saveProfile(edits: ProfileEdits): Promise<Result> {
       durable_constraints: edits.durableConstraints,
       goals: edits.goals,
       split_preference: edits.splitPreference,
+      // Clamped rather than trusted: it reaches a checked column, and a stale client
+      // should fall back rather than fail the whole save.
+      sessions_per_week:
+        edits.sessionsPerWeek === null
+          ? null
+          : Math.max(1, Math.min(7, Math.round(edits.sessionsPerWeek))),
       // Validated rather than passed through: this reaches an enum column, and a bad
       // value from a stale client should fall back rather than fail the whole save.
       tone: isTone(edits.tone) ? edits.tone : "professional",

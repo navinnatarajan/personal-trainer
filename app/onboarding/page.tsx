@@ -20,7 +20,7 @@ export default async function OnboardingPage() {
       supabase
         .from("profiles")
         .select(
-          "display_name, sex, height_in, birth_year, weight_lbs, training_level, gym_type, equipment, style_preference, goals, split_preference, checkin_dow, durable_constraints, onboarded_at",
+          "display_name, sex, height_in, birth_year, weight_lbs, training_level, gym_type, equipment, style_preference, goals, split_preference, sessions_per_week, checkin_dow, durable_constraints, onboarded_at",
         )
         .eq("id", user.id)
         .maybeSingle(),
@@ -75,6 +75,7 @@ export default async function OnboardingPage() {
     goals: ((profile?.goals ?? []) as OnboardingInput["goals"]).slice(0, 3),
     splitPreference: (profile?.split_preference ??
       "coach_decides") as OnboardingInput["splitPreference"],
+    sessionsPerWeek: profile?.sessions_per_week ?? null,
     days: Array.from({ length: 7 }, (_, i) => {
       const dow = i + 1;
       const p = prefByDow.get(dow);
