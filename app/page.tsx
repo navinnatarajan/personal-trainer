@@ -4,8 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { todayInTimezone } from "@/lib/coach/assemble";
 import { TabBar } from "@/components/tab-bar";
-import { WeightInput } from "@/components/weight-input";
-import { SessionCard, type SessionSummary } from "@/components/session-card";
+import { LiftWeek } from "@/components/lift-week";
+import { addDays, buildWeek, mondayOf } from "@/lib/lift/week";
 
 /**
  * Lift — what you see when you open the app.
@@ -23,7 +23,7 @@ export default async function HomePage() {
   const supabase = await createClient();
   const { data: profile, error } = await supabase
     .from("profiles")
-    .select("display_name, timezone, onboarded_at")
+    .select("display_name, timezone, onboarded_at, checkin_dow")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -81,208 +81,175 @@ export default async function HomePage() {
     );
   }
 
-  // A committed week exists. Exercises are fetched for every session, not just today:
-  // seeing what is coming is most of why anyone opens the week, and a card that only
-  // shows a session name tells you nothing you can act on.
-  const { data: sessions } = await supabase
-    .from("planned_sessions")
-    .select(
-      "id, date, dow, session_name, time_budget_min, warmup_min, warmup_note, headline, " +
-        "planned_exercises(sort_order, sets, target_weight, target_reps, rest_sec, superset_group, tag, coaching_note, exercises(name))",
-    )
-    .eq("week_plan_id", activePlan.id)
-    .order("date");
-
-  const all = (sessions ?? []).map(toSummary);
-  const todaySession = all.find((s) => s.date === today) ?? null;
-  const upcoming = all.filter((s) => s.date > today);
-
   /*
-   * What has actually been done against this plan.
+   * The week, assembled once and handed to the client.
    *
-   * The page previously never read the sessions table, so it offered "Start session"
-   * whether or not the session had been finished — and after a real workout it invited
-   * the user to start the thing they had just completed, which reads as the app not having
-   * noticed. The prescription alone cannot answer "have I done this"; only the session row
-   * can.
+   * Three queries rather than one join: the prescription, what was actually done, and the
+   * weight log. Sessions are fetched by DATE RANGE across the whole calendar week, not by
+   * planned_session_id — a session done outside the plan is exactly what a week overview
+   * should surface, and keying on the plan is what made one invisible.
    */
-  const { data: doneRows, error: doneError } = await supabase
-    .from("sessions")
-    .select("planned_session_id, status, active_ms")
-    .eq("user_id", user.id)
-    .in(
-      "planned_session_id",
-      all.flatMap((s) => (s.id ? [s.id] : [])),
-    );
-  if (doneError) {
-    throw new Error(`Could not load your sessions: ${doneError.message}. Reload and try again.`);
-  }
-  const stateOf = new Map(
-    (doneRows ?? []).map((r) => [
-      r.planned_session_id as string,
-      { status: r.status as string, activeMs: r.active_ms === null ? null : Number(r.active_ms) },
-    ]),
-  );
-  const todayState = todaySession?.id ? stateOf.get(todaySession.id) ?? null : null;
+  const monday = mondayOf(activePlan.starts_on);
+  const sunday = addDays(monday, 6);
 
-  /*
-   * Today's weight and the one before it.
-   *
-   * On this screen because it is the one the app opens on, and because it is the highest
-   * value per tap in the whole product: fifteen weeks of readings answered the question a
-   * food diary was meant to answer, from five numbers rather than a hundred.
-   */
-  const { data: weights, error: weightError } = await supabase
-    .from("body_metrics")
-    .select("date, weight_lbs")
-    .eq("user_id", user.id)
-    .not("weight_lbs", "is", null)
-    .order("date", { ascending: false })
-    .limit(2);
-  if (weightError) {
-    throw new Error(`Could not load your weight log: ${weightError.message}. Reload and try again.`);
+  const [plannedRes, actualRes, weightRes] = await Promise.all([
+    supabase
+      .from("planned_sessions")
+      .select(
+        "id, date, session_name, time_budget_min, warmup_min, headline, " +
+          "planned_exercises(sort_order, sets, target_weight, target_reps, rest_sec, tag, " +
+          "coaching_note, exercises(name, muscle_group))",
+      )
+      .eq("user_id", user.id)
+      .gte("date", monday)
+      .lte("date", sunday)
+      .order("date"),
+    supabase
+      .from("sessions")
+      .select(
+        "date, session_name, status, data_quality, representative, active_ms, " +
+          "planned_session_id, set_logs(id)",
+      )
+      .eq("user_id", user.id)
+      .gte("date", monday)
+      .lte("date", sunday)
+      .order("date"),
+    supabase
+      .from("body_metrics")
+      .select("date, weight_lbs")
+      .eq("user_id", user.id)
+      .not("weight_lbs", "is", null)
+      .order("date", { ascending: false })
+      .limit(2),
+  ]);
+
+  // Thrown rather than ignored. A silently empty week shows a planned session as absent,
+  // and the user acts on what the screen says — the same failure as the swap that rendered
+  // as nothing because its query error was discarded.
+  for (const [what, res] of [
+    ["the week's plan", plannedRes],
+    ["your sessions", actualRes],
+    ["your weight log", weightRes],
+  ] as const) {
+    if (res.error) {
+      throw new Error(`Could not load ${what}: ${res.error.message}. Reload and try again.`);
+    }
   }
-  const rows = (weights ?? []).map((w) => ({
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const plannedDays = ((plannedRes.data ?? []) as any[]).map((s) => {
+    const exercises = (s.planned_exercises ?? [])
+      .slice()
+      .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      .map((e: any) => ({
+        name: e.exercises?.name ?? "Unknown exercise",
+        group: e.exercises?.muscle_group ?? "Other",
+        sets: e.sets as number,
+        reps: e.target_reps as string,
+        weight: e.target_weight === null ? null : Number(e.target_weight),
+        restSec: (e.rest_sec ?? 75) as number,
+        tag: (e.tag ?? null) as string | null,
+        note: (e.coaching_note ?? "") as string,
+      }));
+    const groups: Record<string, number> = {};
+    for (const e of exercises) groups[e.group] = (groups[e.group] ?? 0) + 1;
+    return {
+      date: s.date as string,
+      id: s.id as string,
+      name: s.session_name as string,
+      headline: (s.headline ?? "") as string,
+      budget: s.time_budget_min as number,
+      warmupMin: (s.warmup_min ?? null) as number | null,
+      // The model cannot express a rest day in the schema, so it names one. Recorded in
+      // FEEDBACK.md as a schema gap; matching on the name is the honest workaround.
+      isRest: /rest/i.test(s.session_name as string),
+      exercises,
+      groups,
+    };
+  });
+
+  const actualDays = ((actualRes.data ?? []) as any[]).map((r) => ({
+    date: r.date as string,
+    name: (r.session_name ?? "Session") as string,
+    status: r.status as string,
+    sets: (r.set_logs?.length ?? 0) as number,
+    minutes: r.active_ms ? Math.round(Number(r.active_ms) / 60_000) : null,
+    attendanceOnly: r.data_quality === "attendance_only",
+    unplanned: !r.planned_session_id,
+    representative: (r.representative ?? true) as boolean,
+  }));
+
+  const weightRows = ((weightRes.data ?? []) as any[]).map((w) => ({
     date: w.date as string,
     lbs: Number(w.weight_lbs),
   }));
-  const todayWeight = rows.find((r) => r.date === today) ?? null;
-  // The most recent reading that is not today's, so the comparison is against a different
-  // day rather than against itself.
-  const priorWeight = rows.find((r) => r.date !== today) ?? null;
-  const todayDone = todayState?.status === "completed";
-  const todayRunning = todayState?.status === "active" || todayState?.status === "paused";
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  const week = buildWeek({
+    anchorDate: activePlan.starts_on,
+    today,
+    checkinDow: profile.checkin_dow ?? 7,
+    planned: plannedDays,
+    actual: actualDays,
+  });
+
+  /*
+   * The check-in reminder, quiet until it is due.
+   *
+   * A call to action that shouts two days early is one you learn to ignore, and that
+   * failure is already a stored coaching rule — so before the day this is information with
+   * no button, because there is nothing behind a button until /plan can actually be run.
+   */
+  const checkinCell = week.find((c) => c.isCheckin) ?? null;
+  const daysToCheckin = checkinCell
+    ? Math.round(
+        (Date.parse(`${checkinCell.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
+          86_400_000,
+      )
+    : null;
+  const checkin =
+    checkinCell && daysToCheckin !== null
+      ? daysToCheckin > 0
+        ? {
+            label: `Check in ${checkinCell.dowLabel}`,
+            sub: `${daysToCheckin} day${daysToCheckin === 1 ? "" : "s"} away · builds week ${
+              activePlan.week_number + 1
+            }`,
+            due: false,
+          }
+        : {
+            label:
+              daysToCheckin === 0
+                ? "Check in today"
+                : `Check-in is ${-daysToCheckin} day${daysToCheckin === -1 ? "" : "s"} overdue`,
+            sub: `Builds week ${activePlan.week_number + 1} from what you logged`,
+            due: true,
+          }
+      : null;
 
   return (
     <>
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-5 pb-6 pt-6">
-        <header className="flex items-baseline justify-between">
-          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-steel">
-            {firstName(profile.display_name)}
-          </span>
-          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-steel">
-            Week {activePlan.week_number}
-          </span>
-        </header>
-
-        {todaySession ? (
-          <>
-            <div className="flex flex-col gap-3.5 rounded-[20px] bg-sage p-5 text-ink">
-              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink/60">
-                {longDow(todaySession.dow)} · today
-                {todayDone
-                  ? ` · done${
-                      todayState?.activeMs
-                        ? ` in ${Math.round(todayState.activeMs / 60_000)} min`
-                        : ""
-                    }`
-                  : todayRunning
-                    ? " · in progress"
-                    : ""}
-              </span>
-              <div>
-                <div className="font-display text-[30px] font-semibold uppercase leading-none tracking-[-0.03em]">
-                  {todaySession.sessionName}
-                </div>
-                <div className="mt-1.5 text-[13px] font-medium text-ink/70">
-                  {todaySession.exercises.length} exercises · {todaySession.timeBudgetMin} min
-                </div>
-              </div>
-              {todaySession.headline && (
-                <p className="text-[13px] leading-snug text-ink/75">{todaySession.headline}</p>
-              )}
-              <Link
-                href={`/session/${todaySession.date}`}
-                className="w-full rounded-full bg-ink px-4 py-3.5 text-center font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-sage"
-              >
-                {todayDone ? "See the recap" : todayRunning ? "Resume session" : "Start session"}
-              </Link>
-            </div>
-            {/* Open by default: this is the session you are about to do. */}
-            <SessionCard session={todaySession} defaultOpen accent="sage" />
-            <WeightInput
-              todayLbs={todayWeight?.lbs ?? null}
-              previousLbs={priorWeight?.lbs ?? null}
-              previousDate={priorWeight?.date ?? null}
-            />
-          </>
-        ) : (
-          <div className="flex flex-col gap-2 rounded-[20px] border border-line bg-card p-5">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
-              Today
-            </span>
-            <div className="font-display text-[26px] font-semibold uppercase leading-none tracking-[-0.03em] text-bone">
-              Rest day
-            </div>
-            <p className="text-[13px] text-muted">
-              Nothing scheduled. Still worth weighing in.
-            </p>
-          </div>
-        )}
-
-        {/*
-          Outside the branches on purpose: a rest day is the day it matters most, and it is
-          the one day there would otherwise be nothing at all to do here.
-        */}
-        {!todaySession && (
-          <WeightInput
-            todayLbs={todayWeight?.lbs ?? null}
-            previousLbs={priorWeight?.lbs ?? null}
-            previousDate={priorWeight?.date ?? null}
-          />
-        )}
-
-        {upcoming.length > 0 && (
-          <div className="flex flex-col gap-[7px]">
-            <span className="font-sans text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
-              Rest of the week
-            </span>
-            {upcoming.map((s) => (
-              <SessionCard key={s.date} session={s} />
-            ))}
-          </div>
-        )}
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-6 pt-6">
+        <LiftWeek
+          week={week}
+          today={today}
+          weekNumber={activePlan.week_number}
+          firstName={firstName(profile.display_name)}
+          checkin={checkin}
+          weight={{
+            todayLbs: weightRows.find((r) => r.date === today)?.lbs ?? null,
+            previousLbs: weightRows.find((r) => r.date !== today)?.lbs ?? null,
+            previousDate: weightRows.find((r) => r.date !== today)?.date ?? null,
+          }}
+        />
       </main>
       <TabBar active="lift" />
     </>
   );
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/** Maps a planned_sessions row with its joined exercises into the card's shape. */
-function toSummary(s: any): SessionSummary {
-  return {
-    id: s.id,
-    dow: s.dow,
-    date: s.date,
-    sessionName: s.session_name,
-    timeBudgetMin: s.time_budget_min,
-    warmupMin: s.warmup_min ?? null,
-    warmupNote: s.warmup_note ?? null,
-    headline: s.headline ?? null,
-    exercises: (s.planned_exercises ?? [])
-      .slice()
-      .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-      .map((e: any) => ({
-        name: e.exercises?.name ?? "Unknown exercise",
-        sets: e.sets,
-        targetReps: e.target_reps,
-        targetWeight: e.target_weight === null ? null : Number(e.target_weight),
-        restSec: e.rest_sec ?? 60,
-        supersetGroup: e.superset_group ?? null,
-        tag: e.tag ?? null,
-        coachingNote: e.coaching_note ?? "",
-      })),
-  };
-}
-/* eslint-enable @typescript-eslint/no-explicit-any */
-
 function firstName(name: string | null): string {
   return (name ?? "").split(" ")[0] || "Welcome";
 }
 
-const DOW_LONG: Record<string, string> = {
-  Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday",
-  Fri: "Friday", Sat: "Saturday", Sun: "Sunday",
-};
-const longDow = (d: string) => DOW_LONG[d] ?? d;
+
