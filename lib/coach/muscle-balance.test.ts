@@ -225,3 +225,53 @@ describe("findNeglectedMuscleGroups", () => {
     expect(lines.some((l) => l.startsWith("Chest"))).toBe(false);
   });
 });
+
+describe("the representative lift when no anchor is marked", () => {
+  /*
+   * A planner anchor means "must appear at least twice a week" and is meant for one or two
+   * lifts. Marking one per muscle group so the dashboard had something to show turned six
+   * anchors into twelve required appearances out of about sixteen slots, and the validator
+   * reported four unmet every week. The display needs a representative lift, which the logs
+   * answer better than a manual flag.
+   */
+  const EX2: GroupExercise[] = [
+    { id: "bench", name: "Incline Bench (BB)", muscleGroup: "Chest", preference: "favourite" },
+    { id: "fly", name: "Cable Fly", muscleGroup: "Chest", preference: "neutral" },
+    { id: "plank", name: "Plank", muscleGroup: "Core", preference: "neutral" },
+  ];
+
+  it("falls back to the most-trained lift in the group", () => {
+    const history = [
+      sess("bench", "2026-11-20", 125),
+      sess("bench", "2026-11-27", 125),
+      sess("fly", "2026-11-27", 95, 12, 1),
+    ];
+    const chest = summariseMuscleGroups({
+      exercises: EX2, history, progression: [prog("bench", "add_weight", 130)],
+      today: TODAY, windowWeeks: 4,
+    }).find((g) => g.group === "Chest")!;
+    // Bench has 6 logged sets against the fly's 1.
+    expect(chest.starred?.name).toBe("Incline Bench (BB)");
+  });
+
+  it("prefers a marked anchor over the most-trained lift", () => {
+    const withAnchor = EX2.map((e) =>
+      e.id === "fly" ? { ...e, preference: "anchor" } : e,
+    );
+    const chest = summariseMuscleGroups({
+      exercises: withAnchor,
+      history: [sess("bench", "2026-11-27", 125), sess("fly", "2026-11-27", 95, 12, 1)],
+      progression: [], today: TODAY, windowWeeks: 4,
+    }).find((g) => g.group === "Chest")!;
+    expect(chest.starred?.name).toBe("Cable Fly");
+  });
+
+  it("still has none for a group that has never been logged", () => {
+    const core = summariseMuscleGroups({
+      exercises: EX2, history: [sess("bench", "2026-11-27", 125)],
+      progression: [], today: TODAY, windowWeeks: 4,
+    }).find((g) => g.group === "Core")!;
+    expect(core.starred).toBeNull();
+    expect(core.neverTrained).toBe(true);
+  });
+});

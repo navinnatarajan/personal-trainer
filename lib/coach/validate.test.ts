@@ -30,7 +30,7 @@ function context(): CoachContext {
       trainingLevel: "intermediate",
       splitPreference: "coach_decides",
     },
-    stated: { days: [{ dow: 6, durationMin: 60 }], checkinDow: 7 },
+    stated: { sessionsPerWeek: 4, days: [{ dow: 6, durationMin: 60 }], checkinDow: 7 },
     activities: [],
     measured: {
       weightLbs: null, weightTrend7d: null, weightChange30d: null,

@@ -79,9 +79,33 @@ export function summariseMuscleGroups(input: {
       .sort()
       .at(-1);
 
-    // An anchor is expected but not guaranteed: Core has no startable lift because nothing
-    // in it has ever been logged, which is exactly what the panel needs to say.
-    const anchor = inGroup.find((e) => e.preference === "anchor") ?? null;
+    /*
+     * The lift that represents this group on the dashboard.
+     *
+     * Prefers an anchor, then falls back to whichever lift in the group has been trained
+     * most. The fallback matters: `preference = 'anchor'` is a *planner constraint* meaning
+     * "must appear at least twice a week", designed for one or two lifts. Marking one per
+     * muscle group to give the dashboard something to show turned six anchors into twelve
+     * required appearances out of about sixteen exercise slots, and the validator duly
+     * reported four of them as unmet every week.
+     *
+     * Two different ideas wearing one flag. The display wants a representative lift, which
+     * the logs already answer better than a manual mark does, and it self-maintains as his
+     * training changes. Core still has none, because nothing in it has ever been logged,
+     * which is exactly what the panel needs to say.
+     */
+    const anchor =
+      inGroup.find((e) => e.preference === "anchor") ??
+      inGroup
+        .map((e) => ({
+          e,
+          sets: sessions
+            .filter((s) => s.exerciseId === e.id)
+            .reduce((a, s) => a + s.sets.length, 0),
+        }))
+        .filter((x) => x.sets > 0)
+        .sort((a, b) => b.sets - a.sets)[0]?.e ??
+      null;
 
     // Only lifts actually trained inside the window.
     //

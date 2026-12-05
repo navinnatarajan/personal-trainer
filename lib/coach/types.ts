@@ -95,6 +95,13 @@ export interface ActivityFact {
 
 /** What the user says they can do. Compare against ObservedBehaviour, which is the truth. */
 export interface StatedAvailability {
+  /**
+   * Sessions the user intends to train per week, which drives the split recommendation.
+   *
+   * Null when never asked. Distinct from the day list below, which is availability and only
+   * an upper bound — seven free evenings and four intended sessions is the normal case.
+   */
+  sessionsPerWeek: number | null;
   days: Array<{ dow: number; durationMin: number | null }>;
   checkinDow: number;
 }

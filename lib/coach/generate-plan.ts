@@ -15,6 +15,8 @@ import { z } from "zod";
 
 import type { CoachContext } from "./types";
 import { COACH_SYSTEM, renderContext } from "./prompts";
+import { checkPlanAgainstPrinciples, type SessionGroups } from "./principles";
+import type { Split } from "./splits";
 
 export const MODEL = "claude-opus-5";
 
@@ -164,6 +166,24 @@ export async function generateWeekPlan(opts: GenerateOptions): Promise<GenerateR
  * still trainable, and discarding it would leave the user with nothing. The caller shows
  * these alongside the plan so a wrong one is visible rather than silently accepted.
  */
+/**
+ * The user's own rule governing an exercise, if one names it.
+ *
+ * Highest priority wins, since a correction outranks an observation — the same ordering
+ * the prompt renders them in.
+ */
+function ruleFor(ctx: CoachContext, exerciseName: string) {
+  return ctx.episodic.rules
+    .filter((r) => r.exerciseName === exerciseName)
+    .sort((a, b) => b.priority - a.priority)[0];
+}
+
+/** ISO weekday, 1 Monday through 7 Sunday, from a date string. */
+function isoDowOf(iso: string): number {
+  const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
 export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {
   const warnings: string[] = [];
 
@@ -200,14 +220,30 @@ export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {
         continue;
       }
 
-      // The whole point of computing progression in code is that it is not negotiable.
-      if (p.action === "add_weight" && ex.target_weight !== p.nextWeight) {
+      /*
+       * Progression is not negotiable — except by one of his own rules, which outrank it.
+       *
+       * This validator reported `Tricep Pushdown earned 52.5 lb but the plan says 45` while
+       * the model was correctly obeying the stored rule "hold at 40-45 lb and progress by
+       * reps, never by load". Reporting obedience as an error teaches a reader to ignore
+       * the warnings, which is worse than having none.
+       *
+       * So a mismatch on an exercise that has a rule naming it is reported as the override
+       * it is, not as a fault. The rule is quoted so the reader can judge it.
+       */
+      const rule = ruleFor(ctx, ex.name);
+      const mismatch = ex.target_weight !== p.nextWeight;
+      if ((p.action === "add_weight" || p.action === "add_reps") && mismatch && rule) {
+        warnings.push(
+          `${ex.name}: progression says ${p.nextWeight} lb, the plan says ` +
+            `${ex.target_weight ?? "none"} — overridden by your own rule, "${rule.rule}"`,
+        );
+      } else if (p.action === "add_weight" && mismatch) {
         warnings.push(
           `${ex.name} earned ${p.nextWeight} lb but the plan says ` +
             `${ex.target_weight ?? "none"}.`,
         );
-      }
-      if (p.action === "add_reps" && ex.target_weight !== p.nextWeight) {
+      } else if (p.action === "add_reps" && mismatch) {
         warnings.push(
           `${ex.name} should hold at ${p.nextWeight} lb but the plan says ` +
             `${ex.target_weight ?? "none"}.`,
@@ -347,6 +383,46 @@ export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {
         warnings.push(`${s.session_name} is scheduled on ${s.dow}, which is not available.`);
       }
     }
+  }
+
+  /*
+   * Principle findings, appended to the mechanical checks above.
+   *
+   * These are the things the validator never checked: muscle-group frequency, the same
+   * group on consecutive days, whether the split suits the session count, and whether the
+   * week can hold enough work. Each arrives with the slug of the principle that produced
+   * it, so a warning is never anonymous — "Rest on Sat has no compound lift" was a
+   * structural check firing on a rest day with no way to tell that from a real problem.
+   */
+  const groupOf = new Map(ctx.programmable.map((e) => [e.name, e.muscleGroup]));
+  const sessionGroups: SessionGroups[] = plan.sessions.map((session) => ({
+    date: session.date,
+    dow: isoDowOf(session.date),
+    isRest: /rest/i.test(session.session_name),
+    groups: [
+      ...new Set(
+        session.exercises
+          .map((e) => groupOf.get(e.name))
+          .filter((g): g is string => Boolean(g)),
+      ),
+    ],
+  }));
+
+  const budgets = ctx.stated.days
+    .map((d) => d.durationMin)
+    .filter((m): m is number => m !== null);
+  const sessionsPerWeek = ctx.stated.sessionsPerWeek ?? plan.sessions.filter((x) => !/rest/i.test(x.session_name)).length;
+
+  for (const f of checkPlanAgainstPrinciples({
+    sessions: sessionGroups,
+    sessionsPerWeek,
+    split: (ctx.goals.splitPreference ?? "coach_decides") as Split,
+    dayBudgets: plan.sessions
+      .filter((x) => !/rest/i.test(x.session_name))
+      .map((x) => x.time_budget_min),
+    unusedBudgets: budgets,
+  })) {
+    warnings.push(`[${f.principle}] ${f.message}`);
   }
 
   return warnings;

@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+import {
+  PRINCIPLES,
+  checkActualAgainstPrinciples,
+  checkPlanAgainstPrinciples,
+  renderPrinciples,
+  type SessionGroups,
+} from "./principles";
+
+const s = (
+  date: string,
+  dow: number,
+  groups: string[],
+  isRest = false,
+): SessionGroups => ({ date, dow, groups, isRest });
+
+/** His live week, which violates both of the principles he proposed. */
+const LIVE_WEEK: SessionGroups[] = [
+  s("2026-12-03", 4, ["Back", "Chest", "Legs", "Shoulders"]),
+  s("2026-12-04", 5, ["Back", "Chest", "Shoulders", "Triceps"]),
+  s("2026-12-05", 6, ["Core"], true),
+  s("2026-12-06", 7, ["Back", "Core", "Legs", "Shoulders"]),
+];
+
+const base = {
+  sessions: LIVE_WEEK,
+  sessionsPerWeek: 3,
+  split: "coach_decides" as const,
+  dayBudgets: [30, 30, 60],
+  unusedBudgets: [30, 30, 30, 60],
+};
+
+describe("every principle is usable", () => {
+  it("has a statement and a rationale, and at least one checker", () => {
+    for (const p of PRINCIPLES) {
+      expect(p.statement.length, p.slug).toBeGreaterThan(20);
+      expect(p.rationale.length, p.slug).toBeGreaterThan(20);
+      expect(Boolean(p.checkPlan || p.checkActual), p.slug).toBe(true);
+    }
+  });
+
+  it("has unique slugs, so a finding always names one principle", () => {
+    const slugs = PRINCIPLES.map((p) => p.slug);
+    expect(new Set(slugs).size).toBe(slugs.length);
+  });
+});
+
+describe("checkPlan on his actual live week", () => {
+  const found = checkPlanAgainstPrinciples(base);
+  const msg = found.map((f) => f.message).join(" | ");
+
+  // The four consecutive-day repeats computed from the real plan.
+  it("catches the consecutive-day repeats", () => {
+    const con = found.filter((f) => f.principle === "no-consecutive-same-group");
+    expect(con).toHaveLength(1);
+    expect(con[0].message).toContain("Thu and Fri");
+    expect(con[0].message).toContain("Back");
+    expect(con[0].message).toContain("Chest");
+    expect(con[0].message).toContain("Shoulders");
+  });
+
+  it("does not count the rest day as a training day", () => {
+    // Sat is rest with Core, Sun has Core. Without the rest exemption that would read as
+    // a consecutive-day repeat on Core.
+    expect(msg).not.toContain("Sat and Sun");
+  });
+
+  it("catches the under-served groups", () => {
+    const freq = found.filter((f) => f.principle === "group-frequency").map((f) => f.message);
+    expect(freq.join(" ")).toContain("Biceps gets no direct work");
+  });
+
+  // Triceps appears once in the live week, which meets the secondary-group target of at
+  // least one direct session, so it must NOT be reported. Only the four primary groups are
+  // held to twice a week — that is the whole point of the tiering.
+  it("holds secondary groups to once, not twice", () => {
+    const freq = found.filter((f) => f.principle === "group-frequency").map((f) => f.message);
+    expect(freq.join(" ")).not.toContain("Triceps");
+    const noArms = checkPlanAgainstPrinciples({
+      ...base,
+      sessions: LIVE_WEEK.map((x) =>
+        x.isRest ? x : { ...x, groups: x.groups.filter((g) => g !== "Triceps") },
+      ),
+    });
+    expect(
+      noArms.filter((f) => f.principle === "group-frequency").map((f) => f.message).join(" "),
+    ).toContain("Triceps gets no direct work");
+  });
+
+  it("does not complain about groups that are served", () => {
+    const freq = found.filter((f) => f.principle === "group-frequency").map((f) => f.message);
+    expect(freq.join(" ")).not.toContain("Back ");
+    expect(freq.join(" ")).not.toContain("Legs ");
+  });
+
+  it("flags the capacity shortfall with the number in it", () => {
+    const cap = found.find((f) => f.principle === "weekly-capacity");
+    expect(cap).toBeUndefined(); // 30+30+60 is 48, which clears the floor
+    const short = checkPlanAgainstPrinciples({ ...base, dayBudgets: [30, 30, 30] });
+    expect(short.find((f) => f.principle === "weekly-capacity")!.message).toContain("36 sets");
+  });
+
+  it("says nothing about the split while the coach is choosing", () => {
+    expect(found.some((f) => f.principle === "split-matches-sessions")).toBe(false);
+  });
+
+  it("flags upper/lower on three days once that is the choice", () => {
+    const f = checkPlanAgainstPrinciples({ ...base, split: "upper_lower" });
+    expect(f.find((x) => x.principle === "split-matches-sessions")!.message).toContain("1.5");
+  });
+
+  it("every finding names its principle", () => {
+    for (const f of found) expect(PRINCIPLES.some((p) => p.slug === f.principle)).toBe(true);
+  });
+});
+
+describe("a clean week produces no findings", () => {
+  it("passes full body on Mon, Wed, Fri with long enough sessions", () => {
+    const clean: SessionGroups[] = [
+      s("2026-12-07", 1, ["Chest", "Back", "Legs", "Shoulders", "Biceps", "Core"]),
+      s("2026-12-09", 3, ["Chest", "Back", "Legs", "Shoulders", "Triceps", "Core"]),
+      s("2026-12-11", 5, ["Chest", "Back", "Legs", "Shoulders", "Biceps", "Triceps"]),
+    ];
+    const found = checkPlanAgainstPrinciples({
+      sessions: clean,
+      sessionsPerWeek: 3,
+      split: "full_body",
+      dayBudgets: [60, 60, 60],
+      unusedBudgets: [],
+    });
+    expect(found).toEqual([]);
+  });
+});
+
+describe("checkActual", () => {
+  it("reports the average against the target rather than a raw count", () => {
+    const found = checkActualAgainstPrinciples({
+      performed: [
+        s("2026-11-30", 1, ["Chest", "Back"]),
+        s("2026-12-07", 1, ["Chest", "Back"]),
+      ],
+      weeks: 4,
+    });
+    const legs = found.find((f) => f.message.startsWith("Legs"));
+    expect(legs!.message).toContain("was not trained at all in the last 4 weeks");
+    const chest = found.find((f) => f.message.startsWith("Chest"));
+    expect(chest!.message).toContain("averaged 0.5 sessions a week");
+  });
+
+  it("is quiet when the window met the target", () => {
+    const week = (d: string, dow: number) => s(d, dow, [...["Chest","Back","Legs","Shoulders"]]);
+    const found = checkActualAgainstPrinciples({
+      performed: [week("2026-12-07", 1), week("2026-12-09", 3)],
+      weeks: 1,
+    });
+    expect(found.filter((f) => f.principle === "group-frequency")).toEqual([]);
+  });
+});
+
+describe("renderPrinciples", () => {
+  it("includes every principle's statement and reasoning", () => {
+    const text = renderPrinciples();
+    for (const p of PRINCIPLES) {
+      expect(text, p.slug).toContain(p.title);
+      expect(text, p.slug).toContain(p.statement.split(".")[0]);
+    }
+    expect(text).toContain("*Why:*");
+  });
+
+  // The figures in the prompt come from the same function the checks use, so they cannot
+  // drift from each other.
+  it("quotes capacity figures computed rather than written", () => {
+    expect(renderPrinciples()).toContain("36 sets for three short sessions");
+    expect(renderPrinciples()).toContain("60 for four with a long weekend");
+  });
+});

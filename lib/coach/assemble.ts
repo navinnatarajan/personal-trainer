@@ -74,7 +74,7 @@ export async function assembleCoachContext(
       db
         .from("profiles")
         .select(
-          "display_name, goals, lifecycle_stage, training_level, height_in, weight_lbs, sex, birth_year, equipment, gym_name, gym_type, style_preference, split_preference, durable_constraints, checkin_dow, timezone, tone",
+          "display_name, goals, lifecycle_stage, training_level, height_in, weight_lbs, sex, birth_year, equipment, gym_name, gym_type, style_preference, split_preference, durable_constraints, checkin_dow, timezone, tone, sessions_per_week",
         )
         .eq("id", userId)
         .maybeSingle(),
@@ -392,6 +392,7 @@ export async function assembleCoachContext(
         (profile.split_preference ?? "coach_decides") as GoalFacts["splitPreference"],
     },
     stated: {
+      sessionsPerWeek: profile.sessions_per_week ?? null,
       days: trainingDays.map((d) => ({ dow: d.dow, durationMin: d.duration_min })),
       checkinDow: profile.checkin_dow,
     },

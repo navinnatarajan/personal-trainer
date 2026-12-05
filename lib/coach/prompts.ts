@@ -8,6 +8,8 @@
  */
 
 import { toneInstruction } from "./tone";
+import { renderPrinciples } from "./principles";
+import { SPLIT_LABEL, capacityAdvice, recommendSplit, splitAdvice, type Split } from "./splits";
 import type { CoachContext } from "./types";
 import { findNeglectedSessions, findProblemWeekdays } from "./derive";
 
@@ -455,6 +457,55 @@ export function renderContext(
           .join(", "),
     );
   }
+
+  /*
+   * Training principles, and the recommendation for this particular week.
+   *
+   * Rendered from lib/coach/principles.ts rather than written here, so the statement the
+   * model reads is the same string the validator enforces and the screen displays. The
+   * prose that used to carry these rules is gone — one source, or they drift.
+   */
+  L.push("");
+  L.push(renderPrinciples());
+
+  const sessionsPerWeek =
+    ctx.stated.sessionsPerWeek ?? ctx.stated.days.filter((d) => d.durationMin !== null).length;
+  const rec = recommendSplit(sessionsPerWeek);
+  const chosen = (ctx.goals.splitPreference ?? "coach_decides") as Split;
+  L.push("## This week's shape");
+  L.push("");
+  L.push(
+    ctx.stated.sessionsPerWeek === null
+      ? `He has not said how many sessions a week he wants. Counting available days gives ` +
+        `${sessionsPerWeek}, which is an upper bound rather than an intention — treat it as ` +
+        `a ceiling and use what his logs show he actually completes.`
+      : `He intends ${sessionsPerWeek} sessions a week.`,
+  );
+  L.push(
+    `At ${sessionsPerWeek} sessions the usual split is **${SPLIT_LABEL[rec.split]}** ` +
+      `(${rec.frequency}). ${rec.note}`,
+  );
+  L.push(`His chosen split is **${SPLIT_LABEL[chosen]}**.`);
+
+  const sAdvice = splitAdvice(chosen, sessionsPerWeek);
+  if (sAdvice) {
+    L.push("");
+    L.push(
+      `**Note the cost of that choice:** ${sAdvice.headline} ${sAdvice.detail} ` +
+        `Build the split he asked for — do not substitute — but say this in the week note.`,
+    );
+  }
+
+  const budgets = ctx.stated.days
+    .map((d) => d.durationMin)
+    .filter((m): m is number => m !== null);
+  const chosenBudgets = budgets.slice().sort((a, b) => b - a).slice(0, sessionsPerWeek);
+  const cAdvice = capacityAdvice(chosenBudgets, budgets.slice(sessionsPerWeek));
+  if (cAdvice) {
+    L.push("");
+    L.push(`**Capacity:** ${cAdvice.headline} ${cAdvice.detail}`);
+  }
+  L.push("");
 
   // Voice last, so it is the most recent instruction before the model writes. This sits
   // in the volatile block on purpose: the system prompt and exercise library are cache

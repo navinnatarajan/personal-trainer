@@ -20,7 +20,7 @@ const emptyContext = {
     trainingLevel: "novice",
     splitPreference: "coach_decides",
   },
-  stated: { days: [], checkinDow: 7 },
+  stated: { sessionsPerWeek: null, days: [], checkinDow: 7 },
   activities: [],
   measured: {
     weightLbs: null,
