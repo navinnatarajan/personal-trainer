@@ -12,6 +12,7 @@ import { renderPrinciples } from "./principles";
 import { SPLIT_LABEL, capacityAdvice, recommendSplit, splitAdvice, type Split } from "./splits";
 import type { CoachContext } from "./types";
 import { findNeglectedSessions, findProblemWeekdays } from "./derive";
+import { findNeglectedMuscleGroups, summariseMuscleGroups } from "./muscle-balance";
 
 const DOW = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -267,6 +268,35 @@ export function renderContext(
     L.push("");
   }
 
+  // Logged activity, which is different from the section above: that is what they say they
+  // do, this is what they actually did and when. It exists because the schedule above was
+  // never filled in, so a rule like "no leg press the day after PT" had no dates to fire
+  // against. Dates are given as weekday + how long ago, because "Thursday, 1 day ago" is
+  // what the rule needs and a bare ISO date is not.
+  if (ctx.loggedActivity.length) {
+    const recent = ctx.loggedActivity.filter(
+      (a) => daysInclusive(a.date, weekStart) <= 21,
+    );
+    if (recent.length) {
+      L.push("## What they actually did outside the gym, logged");
+      L.push(
+        "These are recorded dates, not a schedule. Program around the recent ones the same" +
+          " way you would around a hard session: the day after a demanding activity is not" +
+          " the day for heavy work on the same muscles.",
+      );
+      for (const a of recent) {
+        const ago = daysInclusive(a.date, weekStart) - 1;
+        const when =
+          ago <= 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`;
+        const dow = DOW[isoDow(a.date)];
+        L.push(
+          `- ${a.name} (${a.kind})${a.minutes ? `, ${a.minutes} min` : ""} — ${dow} ${a.date}, ${when}`,
+        );
+      }
+      L.push("");
+    }
+  }
+
   L.push("## Days available this week");
   for (const d of ctx.stated.days) {
     L.push(`- ${DOW[d.dow]}: ${d.durationMin ?? "no budget set"} min`);
@@ -316,6 +346,27 @@ export function renderContext(
       `${s.name} is skipped wherever it lands (${s.completed}/${s.planned}).` +
         ` Consider making it shorter or splitting it rather than scheduling it again as-is.`,
     );
+  }
+
+  // Coverage by muscle group. This is the derivation the Review screen shows the user, and
+  // it belongs here too: the whole reason the user asked for grouping was that training
+  // back without chest or legs is invisible until something is measured per group. The
+  // model gets the gaps, not the whole table — a group doing fine needs no instruction.
+  const groupGaps = findNeglectedMuscleGroups(
+    summariseMuscleGroups({
+      exercises: ctx.programmable,
+      history: ctx.exerciseSessions,
+      progression: ctx.progression,
+      today: weekStart,
+      windowWeeks: ctx.windowWeeks,
+    }),
+    {},
+    ctx.windowWeeks,
+  );
+  if (groupGaps.length) {
+    L.push("");
+    L.push("Coverage by muscle group, where it is short:");
+    for (const g of groupGaps) L.push(`- ${g}`);
   }
   L.push("");
 
@@ -530,6 +581,15 @@ function addDaysIso(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * ISO weekday (1 = Monday) to index DOW. Parsed as UTC deliberately: these are plain
+ * calendar dates, and local parsing shifts them a day west of UTC.
+ */
+function isoDow(iso: string): number {
+  const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
 }
 
 function daysInclusive(from: string, to: string): number {

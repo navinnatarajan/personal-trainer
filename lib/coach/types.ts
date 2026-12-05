@@ -110,6 +110,14 @@ export interface StatedAvailability {
 // Layers that are measured or derived — never asked
 // ---------------------------------------------------------------------------
 
+/** One logged occurrence of something physical outside the gym. */
+export interface LoggedActivity {
+  date: string;
+  kind: "sport" | "cardio" | "pt" | "walk" | "other";
+  name: string;
+  minutes: number | null;
+}
+
 export interface MeasuredState {
   weightLbs: number | null;
   /** Daily weight is water and salt; the average is the number worth reading. */
@@ -225,6 +233,15 @@ export interface CoachContext {
   measured: MeasuredState;
   observed: ObservedBehaviour;
   episodic: EpisodicMemory;
+  /**
+   * Activity logged outside the gym, most recent first.
+   *
+   * The reason this exists: the stored correction rule "never schedule leg press the day
+   * after PT" has never been able to fire, because `user_activities` holds a recurring
+   * schedule that was never filled in and nothing recorded actual PT dates. These are
+   * those dates.
+   */
+  loggedActivity: LoggedActivity[];
   /** Computed by lib/progression.ts. Facts, not judgements — the model is told these. */
   progression: ProgressionState[];
   /**
@@ -243,6 +260,8 @@ export interface CoachContext {
   exerciseNames: Record<string, string>;
   /** Exercises available to program: in the library, not excluded, equipment present. */
   programmable: Array<{
+    /** Needed to join to history, which is keyed by id, not name. */
+    id: string;
     name: string;
     muscleGroup: string;
     unit: string;

@@ -14,6 +14,7 @@ function context(): CoachContext {
   };
   return {
     exerciseSessions: [],
+  loggedActivity: [],
     identity: { sex: null, heightIn: null, birthYear: null },
     environment: { gymType: null, equipment: [], gymName: null },
     preferences: {
@@ -48,11 +49,11 @@ function context(): CoachContext {
     progression: [],
     exerciseNames: names,
     programmable: [
-      { name: "Leg Press", muscleGroup: "Legs", unit: "lb", incrementLbs: 5, preference: "neutral", movementType: "compound", hasHistory: true },
-      { name: "Leg Extension", muscleGroup: "Legs", unit: "lb", incrementLbs: 2.5, preference: "neutral", movementType: "accessory", hasHistory: true },
-      { name: "Leg Curl", muscleGroup: "Legs", unit: "lb", incrementLbs: 2.5, preference: "neutral", movementType: "accessory", hasHistory: true },
-      { name: "Hanging Leg Raise", muscleGroup: "Core", unit: "BW", incrementLbs: 0, preference: "neutral", movementType: "core", hasHistory: false },
-      { name: "Cable Crunch", muscleGroup: "Core", unit: "lb", incrementLbs: 5, preference: "neutral", movementType: "core", hasHistory: false },
+      { id: "leg-press", name: "Leg Press", muscleGroup: "Legs", unit: "lb", incrementLbs: 5, preference: "neutral", movementType: "compound", hasHistory: true },
+      { id: "leg-extension", name: "Leg Extension", muscleGroup: "Legs", unit: "lb", incrementLbs: 2.5, preference: "neutral", movementType: "accessory", hasHistory: true },
+      { id: "leg-curl", name: "Leg Curl", muscleGroup: "Legs", unit: "lb", incrementLbs: 2.5, preference: "neutral", movementType: "accessory", hasHistory: true },
+      { id: "hanging-leg-raise", name: "Hanging Leg Raise", muscleGroup: "Core", unit: "BW", incrementLbs: 0, preference: "neutral", movementType: "core", hasHistory: false },
+      { id: "cable-crunch", name: "Cable Crunch", muscleGroup: "Core", unit: "lb", incrementLbs: 5, preference: "neutral", movementType: "core", hasHistory: false },
     ],
     windowWeeks: 4,
     generatedAt: new Date().toISOString(),

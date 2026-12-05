@@ -25,7 +25,13 @@ import {
   markStatementRecency,
 } from "./derive";
 import { activeRules } from "./rules";
-import type { ActivityFact, CoachContext, EpisodicMemory, GoalFacts } from "./types";
+import type {
+  ActivityFact,
+  CoachContext,
+  EpisodicMemory,
+  GoalFacts,
+  LoggedActivity,
+} from "./types";
 
 /** How far back the observed and episodic layers look. */
 export const WINDOW_WEEKS = 4;
@@ -69,7 +75,7 @@ export async function assembleCoachContext(
   const windowWeeks = opts.windowWeeks ?? WINDOW_WEEKS;
 
   // Fetched together; they are independent and the round trips add up on a phone.
-  const [profileRes, dayPrefRes, exerciseRes, sessionRes, bodyRes, weekRes, activityRes, checkinRes] =
+  const [profileRes, dayPrefRes, activityLogRes, exerciseRes, sessionRes, bodyRes, weekRes, activityRes, checkinRes] =
     await Promise.all([
       db
         .from("profiles")
@@ -80,6 +86,15 @@ export async function assembleCoachContext(
         .maybeSingle(),
 
       db.from("day_preferences").select("dow, can_train, duration_min").eq("user_id", userId),
+
+      // Logged activity, so the leg-press-after-PT rule has the dates it needs. Six weeks
+      // is enough to answer "was yesterday PT" and to show a weekly pattern.
+      db
+        .from("activity_log")
+        .select("date, kind, name, minutes")
+        .eq("user_id", userId)
+        .order("date", { ascending: false })
+        .limit(60),
 
       db
         .from("exercises")
@@ -354,6 +369,7 @@ export async function assembleCoachContext(
     // absence of data is not evidence the gym lacks it.
     .filter((r) => !r.equipment || available.size === 0 || available.has(r.equipment.toLowerCase()))
     .map((r) => ({
+      id: r.id,
       name: r.name,
       muscleGroup: r.muscle_group,
       unit: r.unit,
@@ -365,6 +381,17 @@ export async function assembleCoachContext(
 
   return {
     exerciseSessions,
+    loggedActivity: ((activityLogRes.data ?? []) as Array<{
+      date: string;
+      kind: string;
+      name: string;
+      minutes: number | null;
+    }>).map((a) => ({
+      date: a.date,
+      kind: a.kind as LoggedActivity["kind"],
+      name: a.name,
+      minutes: a.minutes,
+    })),
     identity: {
       sex: (profile.sex ?? null) as CoachContext["identity"]["sex"],
       heightIn: num(profile.height_in),
