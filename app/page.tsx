@@ -6,6 +6,7 @@ import { todayInTimezone } from "@/lib/coach/assemble";
 import { TabBar } from "@/components/tab-bar";
 import { LiftWeek } from "@/components/lift-week";
 import { addDays, buildWeek, mondayOf } from "@/lib/lift/week";
+import { bmrKcal, calorieTarget, proteinTargetG, type CalorieBucket, type ProteinBucket } from "@/lib/nutrition/buckets";
 
 /**
  * Lift — what you see when you open the app.
@@ -23,7 +24,7 @@ export default async function HomePage() {
   const supabase = await createClient();
   const { data: profile, error } = await supabase
     .from("profiles")
-    .select("display_name, timezone, onboarded_at, checkin_dow")
+    .select("display_name, timezone, onboarded_at, checkin_dow, height_in, birth_year, sex")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -92,7 +93,7 @@ export default async function HomePage() {
   const monday = mondayOf(activePlan.starts_on);
   const sunday = addDays(monday, 6);
 
-  const [plannedRes, actualRes, weightRes] = await Promise.all([
+  const [plannedRes, actualRes, weightRes, nutritionRes, activityRes] = await Promise.all([
     supabase
       .from("planned_sessions")
       .select(
@@ -121,6 +122,17 @@ export default async function HomePage() {
       .not("weight_lbs", "is", null)
       .order("date", { ascending: false })
       .limit(2),
+    supabase
+      .from("nutrition_daily")
+      .select("protein_bucket, calorie_bucket")
+      .eq("user_id", user.id)
+      .eq("date", today)
+      .maybeSingle(),
+    supabase
+      .from("activity_log")
+      .select("kind, name, minutes")
+      .eq("user_id", user.id)
+      .eq("date", today),
   ]);
 
   // Thrown rather than ignored. A silently empty week shows a planned session as absent,
@@ -130,6 +142,7 @@ export default async function HomePage() {
     ["the week's plan", plannedRes],
     ["your sessions", actualRes],
     ["your weight log", weightRes],
+    ["today's activity", activityRes],
   ] as const) {
     if (res.error) {
       throw new Error(`Could not load ${what}: ${res.error.message}. Reload and try again.`);
@@ -194,6 +207,29 @@ export default async function HomePage() {
   });
 
   /*
+   * Today's calorie target depends on what kind of day it is, and that is decided by what
+   * was logged rather than what was planned: a planned gym day he skipped is a rest day
+   * for this purpose.
+   */
+  const todayCell = week.find((c) => c.isToday) ?? null;
+  const dayType: "rest" | "gym" | "sport" =
+    todayCell?.actual && todayCell.actual.sets > 0
+      ? "gym"
+      : /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+        ((activityRes.data ?? []) as any[]).some((a) => a.kind === "sport")
+        ? "sport"
+        : "rest";
+
+  const bmr = bmrKcal({
+    weightLbs: weightRows[0]?.lbs ?? null,
+    heightIn: profile.height_in ? Number(profile.height_in) : null,
+    birthYear: profile.birth_year ?? null,
+    sex: profile.sex ?? null,
+    asOfYear: Number(today.slice(0, 4)),
+  });
+  const calTarget = calorieTarget(bmr, dayType);
+
+  /*
    * The check-in reminder, quiet until it is due.
    *
    * A call to action that shouts two days early is one you learn to ignore, and that
@@ -240,6 +276,19 @@ export default async function HomePage() {
             todayLbs: weightRows.find((r) => r.date === today)?.lbs ?? null,
             previousLbs: weightRows.find((r) => r.date !== today)?.lbs ?? null,
             previousDate: weightRows.find((r) => r.date !== today)?.date ?? null,
+          }}
+          daily={{
+            proteinTarget: proteinTargetG(weightRows[0]?.lbs ?? null),
+            calorieTarget: calTarget?.target ?? null,
+            dayType,
+            protein: (nutritionRes.data?.protein_bucket ?? null) as ProteinBucket | null,
+            calories: (nutritionRes.data?.calorie_bucket ?? null) as CalorieBucket | null,
+            /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+            activities: ((activityRes.data ?? []) as any[]).map((a) => ({
+              kind: a.kind as string,
+              name: a.name as string,
+              minutes: (a.minutes ?? null) as number | null,
+            })),
           }}
         />
       </main>

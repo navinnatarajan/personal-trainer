@@ -13,6 +13,7 @@ import {
   type DayState,
 } from "@/lib/lift/week";
 import { WeightInput } from "@/components/weight-input";
+import { DailyLog } from "@/components/daily-log";
 
 /**
  * The Lift screen: a week strip, one detail card, and the week grouped by state.
@@ -52,6 +53,7 @@ export function LiftWeek({
   firstName,
   checkin,
   weight,
+  daily,
 }: {
   week: DayCell[];
   today: string;
@@ -60,6 +62,7 @@ export function LiftWeek({
   /** Null when the check-in day is not in this week. */
   checkin: { label: string; sub: string; due: boolean } | null;
   weight: { todayLbs: number | null; previousLbs: number | null; previousDate: string | null };
+  daily: React.ComponentProps<typeof DailyLog>;
 }) {
   const [selected, setSelected] = useState(() => defaultSelection(week, today));
   const cell = week.find((c) => c.date === selected) ?? week[0];
@@ -152,6 +155,13 @@ export function LiftWeek({
         previousLbs={weight.previousLbs}
         previousDate={weight.previousDate}
       />
+
+      {/*
+        Protein, calories and anything physical. Below the session and the weight because
+        it is the thing you do after training rather than before it, and present on a rest
+        day too — which is the day there would otherwise be nothing here at all.
+      */}
+      <DailyLog {...daily} />
 
       {groups.map((g) => (
         <div key={g.label} className="flex flex-col gap-1.5">

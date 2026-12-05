@@ -58,3 +58,94 @@ export async function logWeight(input: string): Promise<WeightResult> {
   if (error) return { ok: false, error: error.message };
   return { ok: true, lbs: parsed.lbs, date };
 }
+
+/* ------------------------------------------------------------------ *
+ * Nutrition — one tap each
+ * ------------------------------------------------------------------ */
+
+export interface SimpleResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Records today's protein and calorie buckets.
+ *
+ * Upsert on (user_id, date): changing your mind later in the day is a correction, not a
+ * second day. The bucket is stored as a bucket and never expanded into a number — a weekly
+ * average built from fabricated midpoints would look precise and be fiction.
+ */
+export async function logNutrition(args: {
+  protein?: "hit" | "solid" | "low" | "missed" | null;
+  calories?: "under" | "on_target" | "over" | null;
+}): Promise<SimpleResult> {
+  const user = await getUser();
+  if (!user) return { ok: false, error: "You are not signed in." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("timezone")
+    .eq("id", user.id)
+    .maybeSingle();
+  const date = todayInTimezone(profile?.timezone ?? "UTC");
+
+  // Only the field that was tapped is written, so tapping protein does not erase a
+  // calorie answer given earlier in the day.
+  const patch: Record<string, unknown> = { user_id: user.id, date, updated_at: new Date().toISOString() };
+  if (args.protein !== undefined) patch.protein_bucket = args.protein;
+  if (args.calories !== undefined) patch.calorie_bucket = args.calories;
+
+  const { error } = await supabase
+    .from("nutrition_daily")
+    .upsert(patch, { onConflict: "user_id,date" });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/* ------------------------------------------------------------------ *
+ * Activity outside the gym
+ * ------------------------------------------------------------------ */
+
+/**
+ * Logs a sport, walk, cardio session or PT appointment.
+ *
+ * PT is the one that matters most. `user_activities` is empty, so the stored rule "never
+ * schedule leg press the day after PT" has never been able to fire — the coach is told the
+ * rule and never told which days PT falls on. Every PT row logged here is the input that
+ * rule has always needed.
+ */
+export async function logActivity(args: {
+  kind: "sport" | "cardio" | "pt" | "walk" | "other";
+  name: string;
+  minutes: number | null;
+  date?: string;
+}): Promise<SimpleResult> {
+  const name = args.name.trim();
+  if (!name) return { ok: false, error: "Give it a name." };
+  if (args.minutes !== null && (args.minutes < 1 || args.minutes > 600)) {
+    return { ok: false, error: "Minutes should be between 1 and 600." };
+  }
+
+  const user = await getUser();
+  if (!user) return { ok: false, error: "You are not signed in." };
+
+  const supabase = await createClient();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("timezone")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const { error } = await supabase.from("activity_log").insert({
+    user_id: user.id,
+    // Defaults to today in the user's timezone; an explicit date lets a missed day be
+    // filled in afterwards.
+    date: args.date ?? todayInTimezone(profile?.timezone ?? "UTC"),
+    kind: args.kind,
+    name,
+    minutes: args.minutes,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
