@@ -183,3 +183,106 @@ Steps 1–3 are the substance. Steps 4–5 are presentation over work already do
 3. **Hard or soft.** My recommendation: no principle blocks a plan. They warn, and the
    model is told to answer them. A hard block on frequency would make a three-day week
    unplannable, which is worse than an imperfect plan.
+
+---
+
+# Addendum, 2026-12-05 — sessions per week drives the split
+
+Adopted as the guideline, with the arithmetic verified rather than taken on trust:
+
+| days | split | each muscle | notes |
+|---|---|---|---|
+| 3 | **Full body** | **3×** | Great minimum, easy to recover from |
+| 4 | **Upper/Lower** | **2×** | The most common recommendation for recomp |
+| 5 | U/L + PPL hybrid | 2× (arms 3×) | More room for volume |
+| 6 | PPL ×2 | 2× (arms 4×) | High time commitment, fatigue harder to manage |
+
+Arms exceeding the target in PPL is a known property rather than an error: they are worked
+by every push day and every pull day. Worth saying so on screen so it does not read as a
+miscount.
+
+## This resolves the conflict in §4
+
+Three days of **full body** gives each muscle **three** sessions a week, which clears the
+twice-weekly target comfortably. The conflict I found was not between the two principles —
+it was between those principles and running an **upper/lower** split on three days. The
+split is the variable, and keying it to sessions per week is the fix.
+
+So §4's tiering recommendation becomes **optional rather than necessary**. It is still the
+right call for arms specifically, but it is no longer load-bearing.
+
+## A second dimension the table does not cover: spacing
+
+How many days matters; *which* days matters too.
+
+| days chosen | gaps | full body on all of them |
+|---|---|---|
+| Mon / Wed / Fri | 2, 2 | fine |
+| **Thu / Fri / Sun** (his live week) | **1**, 2 | **repeats a group on one consecutive pair** |
+| Fri / Sat / Sun | 1, 1 | repeats a group on two consecutive pairs |
+
+Full body three times a week only satisfies "no same group on consecutive days" if the days
+are spread. His current week is Thursday, Friday, Sunday — Thursday and Friday are adjacent,
+so full body on both would train every group two days running.
+
+This is not a contradiction of the table, which assumes evenly spread days as the normal
+case. It is a second callout: **"three days works best spread out — Mon/Wed/Fri rather than
+Fri/Sat/Sun"**, and when the chosen days are adjacent, a push/pull/legs rotation is actually
+the better fit despite the lower frequency, because it never repeats a group.
+
+## The gap: the app stores availability, not intent
+
+The table is indexed on **sessions per week**. The app has no such field. It stores
+`day_preferences.can_train` per day, and his are **all seven set to available** — so a
+recommendation keyed on availability would say "PPL twice a week", which is not remotely
+what he does. He trains three or four times.
+
+Availability is an upper bound. Intent is the number the table needs, and it does not exist.
+
+**Add `profiles.sessions_per_week`,** asked at the moment the split is chosen — which is
+exactly where its purpose is obvious, and it makes the split question meaningful instead of
+abstract. The flow becomes:
+
+> How many days a week do you want to train? → **4**
+> Recommended: **Upper/Lower** — each muscle twice, the usual recommendation for recomp.
+> [ Use this ] [ Choose a different split ]
+
+Availability stays as it is and keeps doing its job: which days are possible, and how long
+each one has.
+
+## His current state
+
+`split_preference` is **`coach_decides`**, so there is no conflict to flag today — the model
+picks, and keying that choice to sessions per week makes its decision better rather than
+overriding him. The callout matters the moment he picks a specific split.
+
+## The callout, and overriding it
+
+Three places, same source:
+
+1. **Onboarding and `/profile`,** beside the split picker: the recommendation for the number
+   of sessions chosen, and a warning when the selected split conflicts — *"Upper/Lower on
+   three days gives each muscle 1.5 sessions a week. Full body would give three."*
+2. **In the prompt**, so the generator knows the recommendation and the user's choice, and
+   is told to follow the choice while noting in the week note where it costs them something.
+3. **On `/plan`**, as one of the named principle findings against the generated week.
+
+**Always overridable, never blocked.** If he wants upper/lower on three days he gets
+upper/lower on three days, with one line saying what it costs. A guideline that refuses is a
+rule, and this is explicitly not that: *"these can be guidelines, and call outs and the user
+can over ride if they really want to."*
+
+And the degenerate case he named is handled by construction: if availability is wide and
+sessions per week is high, every split satisfies the frequency target, so the callout simply
+does not fire. The advice appears only where the choice actually costs something.
+
+## Revised build order
+
+1. `lib/coach/splits.ts` — the table as data, `recommendSplit(sessionsPerWeek)`,
+   `splitAdvice(chosen, sessionsPerWeek, chosenDays)` returning the conflict callout and the
+   spacing callout. Pure, unit-tested, including each row of the table and the adjacent-days
+   case.
+2. `profiles.sessions_per_week`, with the onboarding and profile question beside the split.
+3. The callout rendered in both places.
+4. Then the principles layer from §5 onwards, which now has the split recommendation as one
+   of its principles rather than a separate concern.
