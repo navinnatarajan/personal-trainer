@@ -1,33 +1,240 @@
 import { redirect } from "next/navigation";
 
-import { getUser } from "@/lib/supabase/server";
+import { createClient, getUser } from "@/lib/supabase/server";
+import { assembleCoachContext, todayInTimezone } from "@/lib/coach/assemble";
+import {
+  findNeglectedMuscleGroups,
+  summariseMuscleGroups,
+} from "@/lib/coach/muscle-balance";
+import { deriveConsistency } from "@/lib/lift/review";
+import { bmrKcal, calorieTarget, proteinTargetG } from "@/lib/nutrition/buckets";
+import { ReviewScreen } from "@/components/review-screen";
 import { TabBar } from "@/components/tab-bar";
 
 /**
- * Review — the long-horizon view: am I actually getting stronger.
+ * Review — the long-horizon view, built from the reviewed mockup.
  *
- * Deliberately unbuilt. It answers questions that need months of logged data to ask, and
- * designing it before that data exists means designing against imagined numbers. The tab
- * exists so navigation is complete and the gap is visible rather than a dead link.
+ * Three inputs you control, then the outcomes they produce. That framing came from review
+ * and is better than the three questions it replaced: it separates what can be acted on
+ * from what can only be watched, and it puts protein and calories where they belong — they
+ * are behaviour outside the gym, an input, not a result.
+ *
+ * The coach's notes are generated from the derivations rather than written, because a note
+ * that can drift from the numbers beneath it is worse than no note.
  */
 export default async function ReviewPage() {
   const user = await getUser();
   if (!user) redirect("/login");
 
+  const supabase = await createClient();
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("timezone, onboarded_at, weight_lbs, height_in, birth_year, sex")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (profileError) {
+    throw new Error(`Could not load your profile: ${profileError.message}. Reload and try again.`);
+  }
+  if (!profile?.onboarded_at) redirect("/onboarding");
+
+  const today = todayInTimezone(profile.timezone ?? "UTC");
+
+  const [ctx, exRes, sessRes, plannedRes, bodyRes] = await Promise.all([
+    assembleCoachContext(supabase, { userId: user.id, currentWeek: 1 }),
+    supabase.from("exercises").select("id, name, muscle_group, preference").eq("user_id", user.id),
+    supabase
+      .from("sessions")
+      .select("date, data_quality, status, active_ms, set_logs(id)")
+      .eq("user_id", user.id)
+      .eq("status", "completed")
+      .order("date"),
+    supabase.from("planned_sessions").select("date").eq("user_id", user.id),
+    supabase
+      .from("body_metrics")
+      .select("date, weight_lbs, bodyfat_pct")
+      .eq("user_id", user.id)
+      .order("date"),
+  ]);
+
+  // Thrown, not ignored. A dashboard that silently loses a query shows an empty week as a
+  // real one, and the reader has no way to tell.
+  for (const [what, res] of [
+    ["your exercise library", exRes],
+    ["your sessions", sessRes],
+    ["your plans", plannedRes],
+    ["your body metrics", bodyRes],
+  ] as const) {
+    if (res.error) {
+      throw new Error(`Could not load ${what}: ${res.error.message}. Reload and try again.`);
+    }
+  }
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const exercises = ((exRes.data ?? []) as any[]).map((r) => ({
+    id: r.id as string,
+    name: r.name as string,
+    muscleGroup: (r.muscle_group ?? "Other") as string,
+    preference: (r.preference ?? "neutral") as string,
+  }));
+
+  const groups = summariseMuscleGroups({
+    exercises,
+    history: ctx.exerciseSessions,
+    progression: ctx.progression,
+    today,
+    windowWeeks: 4,
+  });
+
+  // Prescription counts per group, so "planned and never done" is distinguishable from
+  // "never planned" — the fix for each is the opposite.
+  const { data: plannedEx } = await supabase
+    .from("planned_exercises")
+    .select("exercises(muscle_group)")
+    .eq("user_id", user.id);
+  const prescribed: Record<string, number> = {};
+  for (const p of ((plannedEx ?? []) as any[])) {
+    const g = p.exercises?.muscle_group;
+    if (g) prescribed[g] = (prescribed[g] ?? 0) + 1;
+  }
+  const neglected = findNeglectedMuscleGroups(groups, prescribed, 4);
+
+  const sessions = ((sessRes.data ?? []) as any[]).map((r) => ({
+    date: r.date as string,
+    attendanceOnly: r.data_quality === "attendance_only",
+    minutes: r.active_ms ? Math.round(Number(r.active_ms) / 60_000) : null,
+  }));
+
+  const plannedByWeek: Record<string, number> = {};
+  for (const p of ((plannedRes.data ?? []) as any[])) {
+    const d = new Date(`${p.date}T00:00:00Z`);
+    const dow = d.getUTCDay() === 0 ? 7 : d.getUTCDay();
+    d.setUTCDate(d.getUTCDate() - (dow - 1));
+    const wk = d.toISOString().slice(0, 10);
+    plannedByWeek[wk] = (plannedByWeek[wk] ?? 0) + 1;
+  }
+
+  const consistency = deriveConsistency({ sessions, plannedByWeek, today });
+
+  const durations = sessions
+    .map((s) => s.minutes)
+    .filter((m): m is number => m !== null)
+    .slice(-8);
+  const overBudget = durations.filter((m) => m > 35).length;
+
+  const weights = ((bodyRes.data ?? []) as any[])
+    .filter((b) => b.weight_lbs !== null)
+    .map((b) => ({ date: b.date as string, lbs: Number(b.weight_lbs) }));
+  const bodyFat = ((bodyRes.data ?? []) as any[])
+    .filter((b) => b.bodyfat_pct !== null)
+    .map((b) => ({ date: b.date as string, pct: Number(b.bodyfat_pct) }));
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  const bmr = bmrKcal({
+    weightLbs: weights.length ? weights[weights.length - 1].lbs : Number(profile.weight_lbs ?? 0) || null,
+    heightIn: profile.height_in ? Number(profile.height_in) : null,
+    birthYear: profile.birth_year ?? null,
+    sex: profile.sex ?? null,
+    asOfYear: Number(today.slice(0, 4)),
+  });
+  const gym = calorieTarget(bmr, "gym");
+
+  /*
+   * The coach's notes: one verdict per question, composed from the derivations above.
+   *
+   * Nothing here is written prose about his training — every clause is a number or a name
+   * that came out of the data, so the note cannot say something the page contradicts.
+   */
+  const earned = groups.flatMap((g) => g.earned);
+  const longestStall = groups
+    .flatMap((g) => (g.starred?.lastMoved ? [{ g, st: g.starred }] : []))
+    .sort((a, b) => a.st.lastMoved!.localeCompare(b.st.lastMoved!))[0];
+  const untrained = groups.filter((g) => g.neverTrained).map((g) => g.group);
+  const zeroWeeks = consistency.weeks.filter((w) => w.logged + w.attendance === 0).length;
+  const weightDelta =
+    weights.length > 1 ? weights[weights.length - 1].lbs - weights[0].lbs : null;
+
+  const notes = [
+    {
+      q: "Am I getting stronger?",
+      verdict: earned.length
+        ? `Yes, on ${earned.length} ${earned.length === 1 ? "lift" : "lifts"}.`
+        : "Not this month.",
+      detail: [
+        earned.length
+          ? `${earned.slice(0, 3).join(", ")}${
+              earned.length > 3 ? ` and ${earned.length - 3} more` : ""
+            } earned an increase.`
+          : null,
+        longestStall
+          ? `${longestStall.st.name} has not moved since ${longestStall.st.lastMoved}.`
+          : null,
+        untrained.length ? `${untrained.join(" and ")} never logged at all.` : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    },
+    {
+      q: "Am I consistent?",
+      verdict:
+        consistency.thisWeek >= consistency.lifetimeRate
+          ? `Holding — ${consistency.thisWeek} this week against a ${consistency.lifetimeRate.toFixed(1)} average.`
+          : `Below your own average: ${consistency.thisWeek} this week against ${consistency.lifetimeRate.toFixed(1)}.`,
+      detail: [
+        `${consistency.totalSessions} sessions across ${consistency.weeksElapsed} weeks.`,
+        zeroWeeks ? `${zeroWeeks} weeks with nothing.` : null,
+        ctx.observed.medianSessionMin
+          ? `Sessions run ${ctx.observed.medianSessionMin} min typically${
+              overBudget ? `, ${overBudget} of the last ${durations.length} over 35` : ""
+            }.`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    },
+    {
+      q: "Is it showing up in the mirror?",
+      verdict:
+        weightDelta === null
+          ? "Not enough readings yet."
+          : Math.abs(weightDelta) < 1
+            ? "No — weight has not moved."
+            : `${weightDelta > 0 ? "Up" : "Down"} ${Math.abs(weightDelta).toFixed(1)} lb.`,
+      detail: [
+        weights.length
+          ? `${weights[weights.length - 1].lbs.toFixed(1)} lb now, ${weights[0].lbs.toFixed(
+              1,
+            )} on ${weights[0].date}.`
+          : null,
+        bodyFat.length < 2
+          ? "Body fat has one reading or none, so weight is the only outcome measure available."
+          : null,
+        "Protein and calories: nothing logged yet.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    },
+  ];
+
   return (
     <>
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-6 pt-10">
-        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-steel">
-          Review
-        </span>
-        <h1 className="mt-3 font-display text-[28px] font-semibold uppercase leading-[1.05] tracking-[-0.03em] text-bone">
-          Not built yet
-        </h1>
-        <p className="mt-3 text-[14px] leading-relaxed text-muted">
-          This is where strength curves, personal records and your weight trend will live —
-          the months view rather than the week. It needs real logged sessions to be worth
-          anything, so it comes after the session logger.
-        </p>
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-6 pt-6">
+        <ReviewScreen
+          notes={notes}
+          groups={groups}
+          neglected={neglected}
+          consistency={consistency}
+          medianSessionMin={ctx.observed.medianSessionMin}
+          overBudget={overBudget}
+          recentDurations={durations.length}
+          weights={weights}
+          bodyFat={bodyFat}
+          nutrition={{
+            proteinTarget: proteinTargetG(
+              weights.length ? weights[weights.length - 1].lbs : null,
+            ),
+            calorieTarget: gym?.target ?? null,
+          }}
+        />
       </main>
       <TabBar active="review" />
     </>
