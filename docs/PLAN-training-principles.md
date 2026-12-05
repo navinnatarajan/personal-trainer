@@ -286,3 +286,111 @@ does not fire. The advice appears only where the choice actually costs something
 3. The callout rendered in both places.
 4. Then the principles layer from §5 onwards, which now has the split recommendation as one
    of its principles rather than a separate concern.
+
+---
+
+# Addendum 2, 2026-12-05 — duration is the third input, and it binds first
+
+The point is correct: three days at thirty minutes is not enough for full body. Here is the
+arithmetic rather than the assertion.
+
+## Weekly set capacity
+
+Derived from the app's own session-size rule, already in `COACH_SYSTEM` — about four
+exercises in thirty minutes, six in sixty, warmup inside the budget — at the house default
+of three sets each.
+
+The target the principles imply: ten to twenty sets per muscle group per week is the usual
+hypertrophy range, so four primary groups at the low end needs **40 sets a week** before
+arms or core get anything. Call 58 comfortable.
+
+| plan | capacity | verdict |
+|---|---|---|
+| **3 × 30** | **36** | **below the floor** |
+| 3 × 45 | 45 | meets the floor |
+| 3 × 60 | 54 | meets the floor |
+| 4 × 30 | 48 | meets the floor |
+| 4 (30/30/60/60) | 60 | comfortable |
+| 5 (30×3 / 60×2) | 72 | comfortable |
+| 6 (30×4 / 60×2) | 84 | comfortable |
+
+**Three thirty-minute sessions produce 36 sets a week against a floor of 40.** Not close —
+short before arms and core are considered at all. So the table needs duration as a third
+input, and the fix is exactly as described: full body with fewer exercises, plus a
+recommendation to add a day or lengthen a session.
+
+## Which days, not just how many
+
+His weekday budget is 30 minutes and his weekend is 60, so the *choice* of days changes
+capacity as much as the count does:
+
+| sessions | best mix from his availability | capacity | verdict |
+|---|---|---|---|
+| 2 | Sat, Sun | 36 | below floor |
+| 3 | **Mon, Sat, Sun** | **48** | meets floor |
+| 4 | Mon, Tue, Sat, Sun | 60 | comfortable |
+| 5 | Mon, Tue, Wed, Sat, Sun | 72 | comfortable |
+
+Three sessions is viable for him — but only by using the weekend. Mon/Wed/Fri at thirty
+minutes each is 36 and below the floor; Mon/Sat/Sun is 48 and clears it. Same number of
+sessions, a third more work.
+
+That interacts with the spacing finding from the previous addendum: Mon/Sat/Sun has Saturday
+and Sunday adjacent, so full body on both repeats every group on consecutive days. The
+advice has to weigh capacity against spacing rather than optimise one.
+
+## What I got wrong on the way here, and what it means for the design
+
+My first pass multiplied capacity by a made-up "groups per session" factor, and the second
+replaced it with explicit session templates. Both produced confident per-group numbers, and
+the second pinned shoulders at six sets in every scenario — which is an artefact of the
+template I invented, not a property of the training.
+
+**Per-group allocation cannot be predicted from days and duration.** It depends on which
+exercises get chosen, and that is the model's decision each week. Capacity is derivable;
+allocation is not.
+
+That is not a dead end, it is the right division of labour, and it lines up exactly with the
+two-checker design:
+
+| stage | what is known | what it can say |
+|---|---|---|
+| **Before a plan exists** | days, durations, split | capacity against the floor — *"36 sets, you need 40"* |
+| **When a plan exists** (`checkPlan`) | every prescribed exercise | real per-group counts, frequency, consecutive days |
+| **After the week** (`checkActual`) | what was performed | the same checks against reality |
+
+So the guideline advises on capacity, the validator checks allocation, and the review checks
+what happened. No stage guesses what the next one will decide.
+
+## The advice, with the numbers in it
+
+When capacity is below the floor, say the shortfall and both routes out of it, costed:
+
+> **36 sets a week. Four muscle groups at the minimum needs 40.**
+> Full body is still the right split for three days — it will just run four exercises
+> rather than six.
+> Add a fourth day → 48. Or move one session to the weekend → 48. Or extend two
+> weekdays to 45 minutes → 42.
+
+Three properties worth keeping: it names the shortfall rather than saying "not enough", it
+offers both of the fixes he asked for — frequency and duration — and it still produces a
+plan. A guideline that blocks is a rule.
+
+## Revised build order
+
+1. `lib/coach/splits.ts` — the days-to-split table, plus `weeklyCapacity(dayBudgets)` and
+   `capacityAdvice(...)` returning the shortfall and the costed fixes. Pure and tested,
+   including 3×30 landing below the floor and Mon/Sat/Sun clearing it.
+2. `profiles.sessions_per_week`, asked beside the split.
+3. Callouts in onboarding, `/profile`, and the prompt.
+4. The principles layer, with `checkPlan` doing allocation and frequency — the things
+   capacity deliberately does not try to predict.
+
+## Open question added
+
+The session-size rule (four exercises in thirty minutes) and three sets per exercise are
+both currently assumptions baked into the prompt. Capacity numbers inherit them. If a
+thirty-minute session can really hold five exercises at a brisk pace, every figure above
+shifts up by 20 percent. Worth checking against his actual sessions: the logger now records
+real rest intervals, and **his are running 134 to 246 seconds against a prescribed 90**,
+which suggests the opposite — that four exercises in thirty minutes is already optimistic.
