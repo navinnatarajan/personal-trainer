@@ -6,7 +6,8 @@ import {
   findNeglectedMuscleGroups,
   summariseMuscleGroups,
 } from "@/lib/coach/muscle-balance";
-import { deriveConsistency } from "@/lib/lift/review";
+import { deriveConsistency, performedSessionGroups } from "@/lib/lift/review";
+import { checkActualAgainstPrinciples } from "@/lib/coach/principles";
 import { bmrKcal, calorieTarget, proteinTargetG } from "@/lib/nutrition/buckets";
 import { ReviewScreen } from "@/components/review-screen";
 import { TabBar } from "@/components/tab-bar";
@@ -39,7 +40,7 @@ export default async function ReviewPage() {
 
   const today = todayInTimezone(profile.timezone ?? "UTC");
 
-  const [ctx, exRes, sessRes, plannedRes, bodyRes] = await Promise.all([
+  const [ctx, exRes, sessRes, plannedRes, bodyRes, nutritionRes] = await Promise.all([
     assembleCoachContext(supabase, { userId: user.id, currentWeek: 1 }),
     supabase.from("exercises").select("id, name, muscle_group, preference").eq("user_id", user.id),
     supabase
@@ -54,6 +55,12 @@ export default async function ReviewPage() {
       .select("date, weight_lbs, bodyfat_pct")
       .eq("user_id", user.id)
       .order("date"),
+    supabase
+      .from("nutrition_daily")
+      .select("date, protein_bucket, calorie_bucket")
+      .eq("user_id", user.id)
+      .order("date", { ascending: false })
+      .limit(28),
   ]);
 
   // Thrown, not ignored. A dashboard that silently loses a query shows an empty week as a
@@ -63,6 +70,7 @@ export default async function ReviewPage() {
     ["your sessions", sessRes],
     ["your plans", plannedRes],
     ["your body metrics", bodyRes],
+    ["your protein and calorie log", nutritionRes],
   ] as const) {
     if (res.error) {
       throw new Error(`Could not load ${what}: ${res.error.message}. Reload and try again.`);
@@ -97,6 +105,29 @@ export default async function ReviewPage() {
     if (g) prescribed[g] = (prescribed[g] ?? 0) + 1;
   }
   const neglected = findNeglectedMuscleGroups(groups, prescribed, 4);
+
+  // The principles, checked against what was actually performed rather than what was
+  // planned. Built from ctx.exerciseSessions, which is already the window the rest of this
+  // page reports on — grouping by date turns per-exercise rows into sessions, and the
+  // muscle group comes from the library rather than being guessed from the name.
+  // Taken from the context rather than written here. Verified against live data: asking
+  // for 12 weeks while the history layer only loaded 4 silently reports every group as
+  // under-trained, because the sessions are missing, not the training.
+  const REVIEW_WEEKS = ctx.windowWeeks;
+  const groupById = new Map(exercises.map((e) => [e.id, e.muscleGroup]));
+  const windowStart = new Date(`${today}T00:00:00Z`);
+  windowStart.setUTCDate(windowStart.getUTCDate() - REVIEW_WEEKS * 7);
+  const windowStartIso = windowStart.toISOString().slice(0, 10);
+
+  const performed = performedSessionGroups({
+    history: ctx.exerciseSessions,
+    groupById,
+    since: windowStartIso,
+  });
+  const principleFindings = checkActualAgainstPrinciples({
+    performed,
+    weeks: REVIEW_WEEKS,
+  });
 
   const sessions = ((sessRes.data ?? []) as any[]).map((r) => ({
     date: r.date as string,
@@ -153,6 +184,21 @@ export default async function ReviewPage() {
   const weightDelta =
     weights.length > 1 ? weights[weights.length - 1].lbs - weights[0].lbs : null;
 
+  // Buckets stay buckets. "hit" and "solid" are the buckets' own names, not reconstructed
+  // gram counts — inventing a midpoint from a range would make up a number he never gave.
+  // `hit or solid` is the pair that counts as a good day, which was his own framing: 160
+  // against a 190 target is still good, 100 is not.
+  const nutritionRows = (nutritionRes.data ?? []) as Array<{
+    date: string;
+    protein_bucket: string | null;
+    calorie_bucket: string | null;
+  }>;
+  const nutritionDays = nutritionRows.length;
+  const proteinDays = nutritionRows.filter((r) => r.protein_bucket !== null).length;
+  const proteinGood = nutritionRows.filter(
+    (r) => r.protein_bucket === "hit" || r.protein_bucket === "solid",
+  ).length;
+
   const notes = [
     {
       q: "Am I getting stronger?",
@@ -208,7 +254,10 @@ export default async function ReviewPage() {
         bodyFat.length < 2
           ? "Body fat has one reading or none, so weight is the only outcome measure available."
           : null,
-        "Protein and calories: nothing logged yet.",
+        nutritionDays === 0
+          ? "Protein and calories: nothing logged yet."
+          : `Protein logged on ${proteinDays} of the last ${nutritionDays} days with any entry` +
+            `${proteinGood ? `, hit or solid on ${proteinGood} of them` : ""}.`,
       ]
         .filter(Boolean)
         .join(" "),
@@ -222,6 +271,7 @@ export default async function ReviewPage() {
           notes={notes}
           groups={groups}
           neglected={neglected}
+          principleFindings={principleFindings}
           consistency={consistency}
           medianSessionMin={ctx.observed.medianSessionMin}
           overBudget={overBudget}

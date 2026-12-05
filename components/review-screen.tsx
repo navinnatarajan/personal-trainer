@@ -32,6 +32,7 @@ export function ReviewScreen({
   notes,
   groups,
   neglected,
+  principleFindings,
   consistency,
   medianSessionMin,
   overBudget,
@@ -43,6 +44,7 @@ export function ReviewScreen({
   notes: Array<{ q: string; verdict: string; detail: string }>;
   groups: MuscleGroupSummary[];
   neglected: string[];
+  principleFindings: Array<{ principle: string; severity: string; message: string }>;
   consistency: Consistency;
   medianSessionMin: number | null;
   overBudget: number;
@@ -195,6 +197,29 @@ export function ReviewScreen({
             {l}
           </p>
         ))}
+
+        {/*
+          The same principles the plan is designed against, now checked against what was
+          actually performed. That symmetry is the point: a principle that only shapes
+          plans is a slogan, and one that only judges the past cannot be acted on.
+        */}
+        {principleFindings.length > 0 && (
+          <div className="mt-3 rounded-[16px] border border-line bg-card p-3.5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-steel">
+              Against your principles
+            </p>
+            {principleFindings.map((f) => (
+              <p
+                key={f.principle + f.message}
+                className={`mt-2 border-l-2 pl-2.5 text-[12.5px] leading-snug text-bone ${
+                  f.severity === "caution" ? "border-alert" : "border-steel"
+                }`}
+              >
+                {f.message}
+              </p>
+            ))}
+          </div>
+        )}
       </Section>
 
       <Section n="02" title="Am I being consistent?">

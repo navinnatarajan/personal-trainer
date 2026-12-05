@@ -147,6 +147,36 @@ describe("checkActual", () => {
     expect(chest!.message).toContain("averaged 0.5 sessions a week");
   });
 
+  // Added because the live review produced no consecutive-day findings, and "clean" and
+  // "not wired" look identical from the outside. This asserts the check fires.
+  it("catches back-to-back days sharing a group, and the pair of dates", () => {
+    const found = checkActualAgainstPrinciples({
+      performed: [
+        s("2026-12-03", 4, ["Chest", "Biceps"]),
+        s("2026-12-04", 5, ["Chest", "Shoulders"]),
+      ],
+      weeks: 1,
+    });
+    const con = found.filter((f) => f.principle === "no-consecutive-same-group");
+    expect(con).toHaveLength(1);
+    expect(con[0].message).toContain("Chest");
+    expect(con[0].message).toContain("12-03");
+    expect(con[0].message).toContain("12-04");
+    // Only the shared group is named — Biceps and Shoulders were not back to back.
+    expect(con[0].message).not.toContain("Biceps");
+  });
+
+  it("stays quiet when consecutive days share no group", () => {
+    const found = checkActualAgainstPrinciples({
+      performed: [
+        s("2026-12-03", 4, ["Chest"]),
+        s("2026-12-04", 5, ["Legs"]),
+      ],
+      weeks: 1,
+    });
+    expect(found.filter((f) => f.principle === "no-consecutive-same-group")).toEqual([]);
+  });
+
   it("is quiet when the window met the target", () => {
     const week = (d: string, dow: number) => s(d, dow, [...["Chest","Back","Legs","Shoulders"]]);
     const found = checkActualAgainstPrinciples({

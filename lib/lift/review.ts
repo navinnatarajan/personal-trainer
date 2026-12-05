@@ -150,3 +150,44 @@ export function plotPoints(
     })
     .join(" ");
 }
+
+/**
+ * Turns per-exercise history into one entry per session, tagged with the muscle groups it
+ * trained, which is the shape the principle checkers take.
+ *
+ * Grouping is by date rather than by session id because history imported from the
+ * spreadsheet has no session rows of its own, and a review that silently skipped imported
+ * weeks would report a thinner record than the one he actually has.
+ *
+ * Muscle group comes from the library, never from the exercise name: "Incline Press
+ * (Hammer)" is not parseable and guessing it wrong puts a session in the wrong group.
+ */
+export function performedSessionGroups(input: {
+  history: ReadonlyArray<{
+    /** A Date from the history layer, or an ISO string. Both are accepted deliberately. */
+    date: Date | string;
+    exerciseId: string;
+    sets: ReadonlyArray<unknown>;
+  }>;
+  groupById: ReadonlyMap<string, string>;
+  since: string;
+}): Array<{ date: string; dow: number; groups: string[]; isRest: boolean }> {
+  const byDate = new Map<string, Set<string>>();
+  for (const es of input.history) {
+    // `date` arrives as a Date from the history layer. Formatting it with String() would
+    // yield "Mon Dec 07 2026 ..." and every comparison below would be against nonsense.
+    const date =
+      es.date instanceof Date ? es.date.toISOString().slice(0, 10) : es.date.slice(0, 10);
+    if (date < input.since || es.sets.length === 0) continue;
+    const g = input.groupById.get(es.exerciseId);
+    if (!g) continue;
+    if (!byDate.has(date)) byDate.set(date, new Set());
+    byDate.get(date)!.add(g);
+  }
+  return [...byDate.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, gs]) => {
+      const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+      return { date, dow: d === 0 ? 7 : d, groups: [...gs].sort(), isRest: false };
+    });
+}

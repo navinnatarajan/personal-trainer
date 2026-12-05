@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartBounds, deriveConsistency, plotPoints } from "./review";
+import { chartBounds, deriveConsistency, performedSessionGroups, plotPoints } from "./review";
 
 describe("deriveConsistency", () => {
   const sessions = [
@@ -100,5 +100,74 @@ describe("plotPoints", () => {
 
   it("does not divide by a zero span", () => {
     expect(plotPoints([5, 5], { lo: 5, hi: 5 }, 100, 50)).toBe("0.0,50.0 100.0,50.0");
+  });
+});
+
+describe("performedSessionGroups", () => {
+  const groupById = new Map([
+    ["bench", "Chest"],
+    ["incline", "Chest"],
+    ["pulldown", "Back"],
+    ["press", "Shoulders"],
+  ]);
+  const sets = [1, 2, 3];
+
+  it("groups a day's exercises into one session carrying every group trained", () => {
+    const out = performedSessionGroups({
+      history: [
+        { date: "2026-12-01", exerciseId: "bench", sets },
+        { date: "2026-12-01", exerciseId: "incline", sets },
+        { date: "2026-12-01", exerciseId: "press", sets },
+      ],
+      groupById,
+      since: "2026-11-01",
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0].groups).toEqual(["Chest", "Shoulders"]);
+    expect(out[0].dow).toBe(2); // 1 Dec 2026 is a Tuesday
+  });
+
+  // This is the case the type checker caught: history dates are Date objects, and
+  // String(date).slice(0, 10) yields "Tue Dec 01" — which sorts and compares as garbage.
+  it("accepts Date objects, which is what the history layer actually supplies", () => {
+    const out = performedSessionGroups({
+      history: [{ date: new Date("2026-12-01T00:00:00Z"), exerciseId: "bench", sets }],
+      groupById,
+      since: "2026-11-01",
+    });
+    expect(out).toEqual([
+      { date: "2026-12-01", dow: 2, groups: ["Chest"], isRest: false },
+    ]);
+  });
+
+  it("drops sessions before the window and exercises with no sets", () => {
+    const out = performedSessionGroups({
+      history: [
+        { date: "2026-09-01", exerciseId: "bench", sets },
+        { date: "2026-12-01", exerciseId: "pulldown", sets: [] },
+        { date: "2026-12-02", exerciseId: "pulldown", sets },
+      ],
+      groupById,
+      since: "2026-11-01",
+    });
+    expect(out.map((s) => s.date)).toEqual(["2026-12-02"]);
+  });
+
+  it("ignores an exercise missing from the library rather than inventing a group", () => {
+    const out = performedSessionGroups({
+      history: [{ date: "2026-12-01", exerciseId: "unknown-id", sets }],
+      groupById,
+      since: "2026-11-01",
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("returns Sunday as 7, so consecutive-day checks survive the week boundary", () => {
+    const out = performedSessionGroups({
+      history: [{ date: "2026-12-06", exerciseId: "bench", sets }],
+      groupById,
+      since: "2026-11-01",
+    });
+    expect(out[0].dow).toBe(7); // 6 Dec 2026 is a Sunday
   });
 });
