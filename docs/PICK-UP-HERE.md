@@ -75,6 +75,15 @@ Both are generated from the live database, which caught four structural bugs tha
 the source did not: fabricated weekday labels, a seven-column grid on a four-day week, an
 unplanned session invisible to a plan-scoped query, and a chip whose radio had no card.
 
+## Open design questions, analysed
+
+`docs/PLAN-lockins-goals-and-navigation.md` — the Plan tab's redundancy, lock-in periods,
+and whether the app works for a woman. Three recommendations with the evidence behind them.
+The headline finding is unrelated to any of the three questions as asked: **no code path
+gives a new user an exercise library**, so user number two of any sex onboards into an
+empty one and plan generation cannot work. Verified four ways, including by rendering the
+real prompt against an empty library.
+
 ## Next, in order
 
 1. **Generate a plan and read it.** Everything above changes what the model sees — the
