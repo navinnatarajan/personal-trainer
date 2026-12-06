@@ -19,6 +19,114 @@ const COLUMNS = [
   { title: "Legs + Core", groups: ["Legs", "Core"] },
 ];
 
+/** The generated answer for one section, shown at its foot. */
+function Verdict({
+  note,
+}: {
+  note: { q: string; verdict: string; detail: string } | undefined;
+}) {
+  if (!note) return null;
+  return (
+    <div className="mt-2 flex flex-col gap-0.5 rounded-[12px] border border-line border-l-2 border-l-sage bg-card px-3 py-2.5">
+      <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-steel">
+        {note.q}
+      </span>
+      <span className="text-[14px] font-semibold leading-snug text-bone">{note.verdict}</span>
+      {note.detail && (
+        <span className="text-[12.5px] leading-relaxed text-muted">{note.detail}</span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A sparkline of top-set weight, oldest to newest.
+ *
+ * This is what makes a negative delta readable. The real Lat Pulldown history runs 145,
+ * 150, 150, 155, 120, 140, 140, 140 — "down 5 since August" is arithmetically true and
+ * tells you nothing; the shape tells you there was a layoff and a rebuild. The peak is
+ * marked for the same reason: it is where the lift is heading back to.
+ */
+function Spark({
+  series,
+  peak,
+  height = 30,
+}: {
+  series: Array<{ date: string; weight: number }>;
+  peak: number | null;
+  height?: number;
+}) {
+  if (series.length < 2) {
+    return (
+      <div
+        className="flex items-center justify-center font-mono text-[9px] text-steel"
+        style={{ height }}
+      >
+        {series.length === 1 ? "first session" : "no history"}
+      </div>
+    );
+  }
+
+  const W = 100;
+  const H = height;
+  const values = series.map((p) => p.weight);
+  // Null only when there is nothing to plot, which the guard above already excluded.
+  const b = chartBounds(values, 5);
+  if (!b) return null;
+  const pts = plotPoints(values, b, W, H);
+  const last = series[series.length - 1];
+  const lastX = W;
+  const lastY = H - ((last.weight - b.lo) / Math.max(1, b.hi - b.lo)) * H;
+  const peakY =
+    peak !== null ? H - ((peak - b.lo) / Math.max(1, b.hi - b.lo)) * H : null;
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="none"
+      className="w-full"
+      style={{ height }}
+      aria-hidden="true"
+    >
+      {peakY !== null && peak !== last.weight && (
+        <line
+          x1="0"
+          x2={W}
+          y1={peakY}
+          y2={peakY}
+          stroke="currentColor"
+          strokeWidth="0.5"
+          strokeDasharray="2 2"
+          className="text-steel"
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+      <polyline
+        points={pts}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        className="text-sage"
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle cx={lastX} cy={lastY} r="2.5" className="fill-bone" />
+    </svg>
+  );
+}
+
+/** `+40`, `−5`, or `held` — never a bare 0, which reads as missing data. */
+function deltaLabel(gain: number | null): { text: string; tone: string } {
+  if (gain === null) return { text: "—", tone: "text-steel" };
+  if (gain > 0) return { text: `+${gain} lb`, tone: "text-moss" };
+  if (gain < 0) return { text: `${gain} lb`, tone: "text-clay" };
+  return { text: "held", tone: "text-steel" };
+}
+
+/** Strips the equipment qualifier: cards are narrow and "(BB)" is not the lift's name. */
+const shortLift = (n: string) => n.replace(/\s*\(.*\)$/, "");
+
 function statusColour(days: number | null, never: boolean): string {
   if (never) return "bg-alert";
   if (days === null) return "bg-line";
@@ -41,7 +149,13 @@ export function ReviewScreen({
   bodyFat,
   nutrition,
 }: {
-  notes: Array<{ q: string; verdict: string; detail: string }>;
+  /**
+   * One generated answer per section, keyed by the section it closes.
+   *
+   * Keyed rather than ordered: these used to be a positional stack at the top, and pairing
+   * them to sections by index would break the first time a section was added or reordered.
+   */
+  notes: Array<{ section: string; q: string; verdict: string; detail: string }>;
   groups: MuscleGroupSummary[];
   neglected: string[];
   principleFindings: Array<{ principle: string; severity: string; message: string }>;
@@ -54,6 +168,7 @@ export function ReviewScreen({
   nutrition: { proteinTarget: number | null; calorieTarget: number | null };
 }) {
   const byGroup = new Map(groups.map((g) => [g.group, g]));
+  const noteFor = (section: string) => notes.find((n) => n.section === section);
 
   // The column in the worst state opens first, so the panel always has content and what
   // needs attention is what you see.
@@ -83,31 +198,28 @@ export function ReviewScreen({
         </p>
       </div>
 
-      {/* One verdict per question, generated from the derivations so it cannot drift. */}
-      <div className="flex flex-col gap-1.5">
-        {notes.map((n) => (
-          <div
-            key={n.q}
-            className="flex flex-col gap-0.5 rounded-[12px] border border-line border-l-2 border-l-sage bg-card px-3 py-2.5"
-          >
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-steel">
-              {n.q}
-            </span>
-            <span className="text-[14.5px] font-semibold leading-snug text-bone">
-              {n.verdict}
-            </span>
-            <span className="text-[12.5px] leading-relaxed text-muted">{n.detail}</span>
-          </div>
-        ))}
-      </div>
+      {/*
+        The three verdicts used to sit here as a stack of text above everything. They now
+        close the section each one is about: the answer lands after you have looked at the
+        thing it is answering, which is the order a person actually reads this page in, and
+        it stops the top of the screen being three paragraphs before any data.
+      */}
 
       <Band>Inputs — what you control</Band>
 
       <Section n="01" title="Am I getting stronger — everywhere?">
+        {/*
+          Each card names the lift it is reporting, which it did not before — "140 lb" on a
+          card headed "Back + Arms" left the user guessing which movement that was. It now
+          says Lat Pulldown, shows where that lift started, and draws the shape in between.
+
+          What is gone is "42 sets · stalest 16d". Set counts and staleness are inputs, not
+          progress, and neither changes what you do next on this screen. Staleness survives
+          as the colour of the bar, which is all the attention it was earning.
+        */}
         <div className="grid grid-cols-3 gap-1.5">
           {COLUMNS.map((c, i) => {
             const mine = c.groups.map((g) => byGroup.get(g)).filter((g) => g !== undefined);
-            const sets = mine.reduce((a, g) => a + g!.setsInWindow, 0);
             const anyNever = mine.some((g) => g!.neverTrained);
             const trained = mine
               .map((g) => g!.daysSinceTrained)
@@ -116,32 +228,51 @@ export function ReviewScreen({
             // the body being under-served, so its summary has to be its worst part.
             const days = trained.length ? Math.max(...trained) : null;
             const colour = statusColour(days, anyNever);
-            const headline = mine.find((g) => g!.starred)?.starred ?? null;
+
+            // The card's lift is the one with history to show. A marked anchor with no
+            // sessions names something to go and find, which is useful in the panel below
+            // but makes an empty card up here.
+            const head =
+              mine.find((g) => g!.starred && g!.starred.series.length > 0)?.starred ??
+              mine.find((g) => g!.starred)?.starred ??
+              null;
+            const d = deltaLabel(head?.gainLbs ?? null);
+
             return (
               <button
                 key={c.title}
                 type="button"
                 onClick={() => setTab(i)}
                 aria-pressed={tab === i}
-                className={`flex flex-col items-center gap-1 rounded-[14px] border px-2 py-2.5 text-center ${
+                className={`flex flex-col gap-1 rounded-[14px] border px-2 pb-2 pt-2.5 text-left ${
                   tab === i ? "border-sage bg-surface-2" : "border-line bg-card"
                 }`}
               >
                 <span className={`h-1 w-full rounded-sm ${colour}`} />
-                <span className="mt-1 text-[12px] font-semibold leading-tight text-bone">
+                <span className="mt-0.5 text-[11.5px] font-semibold leading-tight text-bone">
                   {c.title}
                 </span>
-                <span className="font-mono text-[18px] leading-none tabular-nums text-bone">
-                  {headline?.workingWeight ?? "—"}
-                  <span className="font-mono text-[9px] text-steel"> lb</span>
+                {/* Two lines with a fixed height rather than truncation: at a third of
+                    phone width "Wide Grip Lat Pulldown" clips to "Wide Grip Lat Pul…",
+                    and the point of putting the name here was to remove the guessing.
+                    The fixed height keeps the three sparklines on the same baseline. */}
+                <span className="line-clamp-2 min-h-[22px] font-mono text-[9.5px] uppercase leading-[1.15] tracking-[0.04em] text-steel">
+                  {head ? shortLift(head.name) : "nothing logged"}
                 </span>
-                <span className="font-mono text-[9px] leading-tight text-steel">
-                  {anyNever
-                    ? `${sets} sets · ${mine
-                        .filter((g) => g!.neverTrained)
-                        .map((g) => g!.group)
-                        .join(", ")} never`
-                    : `${sets} sets · stalest ${days}d`}
+
+                <Spark series={head?.series ?? []} peak={head?.peakWeight ?? null} />
+
+                <span className="flex items-baseline gap-1">
+                  <span className="font-mono text-[19px] font-semibold leading-none tabular-nums text-bone">
+                    {head?.latestWeight ?? "—"}
+                  </span>
+                  <span className="font-mono text-[9px] text-steel">lb</span>
+                </span>
+                <span className={`font-mono text-[10px] font-bold leading-none ${d.tone}`}>
+                  {d.text}
+                  {head?.startWeight !== null && head?.startWeight !== undefined && (
+                    <span className="font-normal text-steel"> from {head.startWeight}</span>
+                  )}
                 </span>
               </button>
             );
@@ -152,41 +283,63 @@ export function ReviewScreen({
           {COLUMNS[tab].groups
             .map((g) => byGroup.get(g))
             .filter((g) => g !== undefined)
-            .map((g) => (
-              <div
-                key={g!.group}
-                className="grid grid-cols-[8px_1fr_auto] items-center gap-2.5 rounded-[10px] bg-surface-2 px-2.5 py-2"
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${statusColour(
-                    g!.daysSinceTrained,
-                    g!.neverTrained,
-                  )}`}
-                />
-                <span>
-                  <span className="block text-[13px] font-semibold leading-tight text-bone">
-                    {g!.group}
-                  </span>
-                  <span className="block font-mono text-[10.5px] text-steel">
-                    {g!.neverTrained ? "never trained" : `${g!.daysSinceTrained}d ago`} ·{" "}
-                    {g!.setsInWindow} sets / 4wk
-                    {g!.stalled.length ? " · stalled" : ""}
-                  </span>
-                </span>
-                <span className="text-right font-mono text-[13px] tabular-nums text-bone">
-                  {g!.starred ? (g!.starred.workingWeight ?? "find it") : "—"}
-                  <span className="block font-mono text-[10px] text-steel">
-                    {g!.starred
-                      ? `${g!.starred.name.replace(/ \(.*\)$/, "")} · ${
-                          g!.starred.lastMoved
-                            ? `moved ${g!.starred.lastMoved.slice(5)}`
-                            : "never moved"
-                        }`
-                      : "no lift logged"}
-                  </span>
-                </span>
-              </div>
-            ))}
+            .map((g) => {
+              const st = g!.starred;
+              const d = deltaLabel(st?.gainLbs ?? null);
+              return (
+                <div key={g!.group} className="rounded-[10px] bg-surface-2 px-2.5 py-2">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${statusColour(
+                        g!.daysSinceTrained,
+                        g!.neverTrained,
+                      )}`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold leading-tight text-bone">
+                        {g!.group}
+                      </span>
+                      <span className="block truncate font-mono text-[10.5px] text-steel">
+                        {st ? shortLift(st.name) : "no lift logged"}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="font-mono text-[15px] font-semibold tabular-nums text-bone">
+                        {st?.latestWeight ?? (st ? "find it" : "—")}
+                      </span>
+                      <span className={`block font-mono text-[10px] font-bold ${d.tone}`}>
+                        {d.text}
+                      </span>
+                    </span>
+                  </div>
+
+                  {/* The sentence the card has no room for, and the only place the dates
+                      appear. Written from the series so it cannot disagree with the chart. */}
+                  {st && st.series.length > 1 && (
+                    <p className="mt-1.5 text-[11.5px] leading-snug text-muted">
+                      {st.startWeight} lb on {st.startDate!.slice(5)} → {st.latestWeight} lb
+                      now
+                      {st.peakWeight !== null && st.peakWeight !== st.latestWeight
+                        ? `, best ${st.peakWeight}`
+                        : st.peakWeight !== null
+                          ? ", your best yet"
+                          : ""}
+                      {st.sessions ? ` · ${st.sessions} sessions` : ""}
+                    </p>
+                  )}
+                  {st && st.series.length === 1 && (
+                    <p className="mt-1.5 text-[11.5px] leading-snug text-muted">
+                      One session at {st.latestWeight} lb — no trend yet.
+                    </p>
+                  )}
+                  {st && st.series.length === 0 && (
+                    <p className="mt-1.5 text-[11.5px] leading-snug text-muted">
+                      Never logged. {shortLift(st.name)} is the lift to start with.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
         </div>
 
         {neglected.map((l) => (
@@ -220,6 +373,7 @@ export function ReviewScreen({
             ))}
           </div>
         )}
+        <Verdict note={noteFor("01")} />
       </Section>
 
       <Section n="02" title="Am I being consistent?">
@@ -304,6 +458,7 @@ export function ReviewScreen({
               })}
           </div>
         </div>
+        <Verdict note={noteFor("02")} />
       </Section>
 
       <Section n="03" title="Am I eating for it?">
@@ -330,6 +485,7 @@ export function ReviewScreen({
             their targets.
           </p>
         </div>
+        <Verdict note={noteFor("03")} />
       </Section>
 
       <Band>Outcomes — what those produce</Band>
@@ -409,6 +565,7 @@ export function ReviewScreen({
               : "Trend shown once there are enough readings taken the same way."}
           </p>
         </div>
+        <Verdict note={noteFor("04")} />
       </Section>
     </div>
   );

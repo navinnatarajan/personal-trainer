@@ -7,7 +7,7 @@ Everything below is committed and pushed; nothing is half-built.
 | | |
 |---|---|
 | Migrations | 23, all applied live |
-| Tests | 300 unit, passing; `tsc` and `eslint` clean |
+| Tests | 310 unit + a live-render integration test; `tsc` and `eslint` clean |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
@@ -90,6 +90,16 @@ Proven end to end against the live database with a throwaway user, which is the 
 a new person takes: 0 exercises, sign in, RPC returns 61, second call returns 0, none of
 the existing user's rows visible, user deleted and the rows cascaded. The existing
 library stayed at 37 throughout.
+
+**Review's strength cards are visual.** Each names its lift, shows the change since the
+first logged session, and charts every top set with the all-time best as a dashed line.
+`42 sets · stalest 16d` is gone. The three verdicts moved from a stack at the top to the
+foot of the section each answers.
+
+Worth knowing before reading your own screen: start-to-now is **−5** on Lat Pulldown and
+**0** on Incline Bench, because the first logged session is where the spreadsheet import
+begins — mid-journey, three weeks before the injury. Both lifts were rebuilt from a layoff
+and are 10–15 lb off their best. That is why the peak and the series are on the card.
 
 **Weekly constraints are a real input** (`0023`). Days and session lengths are captured at
 the check-in, prefilled from `day_preferences` and editable for the week only. Verified

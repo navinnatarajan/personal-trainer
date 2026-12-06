@@ -275,3 +275,127 @@ describe("the representative lift when no anchor is marked", () => {
     expect(core.neverTrained).toBe(true);
   });
 });
+
+describe("the starting baseline on the starred lift", () => {
+  const run = (sessions: ExerciseSession[], progression: ProgressionState[] = []) =>
+    summariseMuscleGroups({
+      exercises: EX,
+      history: sessions,
+      progression,
+      today: TODAY,
+      windowWeeks: 4,
+    }).find((g) => g.group === "Chest")!.starred!;
+
+  it("takes the first session ever, not the first in the review window", () => {
+    const st = run([
+      sess("bench", "2026-08-24", 100),
+      sess("bench", "2026-11-20", 130),
+      sess("bench", "2026-11-27", 140),
+    ]);
+    expect(st.startWeight).toBe(100);
+    expect(st.startDate).toBe("2026-08-24");
+    expect(st.gainLbs).toBe(40);
+    expect(st.sessions).toBe(3);
+  });
+
+  it("orders by date, not by the order rows arrive in", () => {
+    const st = run([
+      sess("bench", "2026-11-27", 140),
+      sess("bench", "2026-08-24", 100),
+    ]);
+    expect(st.startWeight).toBe(100);
+    expect(st.gainLbs).toBe(40);
+  });
+
+  // The gain has to be what was lifted, not what was prescribed. Crediting a prescription
+  // would show progress for a session that has not happened.
+  it("measures the gain against the last weight performed, not the next target", () => {
+    const st = run(
+      [sess("bench", "2026-08-24", 100), sess("bench", "2026-11-27", 140)],
+      [prog("bench", "add_weight", 145)],
+    );
+    expect(st.workingWeight).toBe(145);
+    expect(st.gainLbs).toBe(40);
+  });
+
+  it("reports zero for a lift that has never moved, not null", () => {
+    const st = run([sess("bench", "2026-08-24", 100), sess("bench", "2026-11-27", 100)]);
+    expect(st.gainLbs).toBe(0);
+    expect(st.lastMoved).toBeNull();
+  });
+
+  // Coming back lighter after a layoff is true, and a screen that hid it would be lying
+  // about the thing it exists to show.
+  it("reports a loss rather than hiding it", () => {
+    const st = run([sess("bench", "2026-08-24", 140), sess("bench", "2026-11-27", 120)]);
+    expect(st.gainLbs).toBe(-20);
+  });
+
+  it("gives a single-session lift a baseline equal to itself, and says it is one session", () => {
+    const st = run([sess("bench", "2026-11-27", 115)]);
+    expect(st.startWeight).toBe(115);
+    expect(st.gainLbs).toBe(0);
+    expect(st.sessions).toBe(1);
+  });
+
+  // A marked anchor survives having no history, because naming the lift to go and find is
+  // more useful than an empty card. The baseline is what goes null, not the lift.
+  it("keeps the lift but nulls the baseline when it has no history", () => {
+    const got = summariseMuscleGroups({
+      exercises: EX,
+      history: [sess("pulldown", "2026-11-27", 140)],
+      progression: [],
+      today: TODAY,
+      windowWeeks: 4,
+    }).find((g) => g.group === "Chest")!;
+    expect(got.neverTrained).toBe(true);
+    expect(got.starred!.name).toBe("Incline Bench (BB)");
+    expect(got.starred!.startWeight).toBeNull();
+    expect(got.starred!.startDate).toBeNull();
+    expect(got.starred!.gainLbs).toBeNull();
+    expect(got.starred!.sessions).toBe(0);
+  });
+});
+
+describe("the peak and the series, which stop a layoff reading as a failure", () => {
+  // The real Lat Pulldown history, which is why this exists: a bare start-to-now delta
+  // reports -5 on a lift that was rebuilt from 120 to 140 in three weeks.
+  const real = [145, 150, 150, 155, 120, 140, 140, 140];
+  const dates = [
+    "2026-08-25", "2026-08-31", "2026-09-05", "2026-09-08",
+    "2026-09-21", "2026-11-18", "2026-11-22", "2026-12-04",
+  ];
+  const st = summariseMuscleGroups({
+    exercises: EX,
+    history: real.map((w, i) => sess("bench", dates[i], w)),
+    progression: [],
+    today: TODAY,
+    windowWeeks: 4,
+  }).find((g) => g.group === "Chest")!.starred!;
+
+  it("keeps the peak, which the delta alone would hide", () => {
+    expect(st.startWeight).toBe(145);
+    expect(st.latestWeight).toBe(140);
+    expect(st.gainLbs).toBe(-5);
+    expect(st.peakWeight).toBe(155);
+  });
+
+  it("returns the series oldest first, so a chart of it reads left to right", () => {
+    expect(st.series.map((x) => x.weight)).toEqual(real);
+    expect(st.series[0].date).toBe("2026-08-25");
+    expect(st.series.at(-1)!.date).toBe("2026-12-04");
+  });
+
+  it("gives an empty series and null peak for a lift never performed", () => {
+    const none = summariseMuscleGroups({
+      exercises: EX,
+      history: [],
+      progression: [],
+      today: TODAY,
+      windowWeeks: 4,
+    }).find((g) => g.group === "Chest")!.starred!;
+    expect(none.series).toEqual([]);
+    expect(none.peakWeight).toBeNull();
+    expect(none.latestWeight).toBeNull();
+  });
+});

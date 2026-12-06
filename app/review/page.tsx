@@ -200,8 +200,16 @@ export default async function ReviewPage() {
     (r) => r.protein_bucket === "hit" || r.protein_bucket === "solid",
   ).length;
 
-  const notes = [
+  // Computed once: the scorecard and the section-03 verdict must quote the same target.
+  const proteinTarget = proteinTargetG(
+    weights.length ? weights[weights.length - 1].lbs : null,
+  );
+
+  const notes: Array<{ section: string; q: string; verdict: string; detail: string }> = [
     {
+      // Keyed to the section each one closes. They used to stack at the top of the page;
+      // the answer now lands under the thing it is answering.
+      section: "01",
       q: "Am I getting stronger?",
       verdict: earned.length
         ? `Yes, on ${earned.length} ${earned.length === 1 ? "lift" : "lifts"}.`
@@ -221,6 +229,7 @@ export default async function ReviewPage() {
         .join(" "),
     },
     {
+      section: "02",
       q: "Am I consistent?",
       verdict:
         consistency.thisWeek >= consistency.lifetimeRate
@@ -239,6 +248,7 @@ export default async function ReviewPage() {
         .join(" "),
     },
     {
+      section: "04",
       q: "Is it showing up in the mirror?",
       verdict:
         weightDelta === null
@@ -263,6 +273,27 @@ export default async function ReviewPage() {
         .filter(Boolean)
         .join(" "),
     },
+    {
+      // Section 03 had no verdict because there was nothing logged to answer with. There
+      // is now, so it gets the same treatment as the rest rather than being the one
+      // section that ends without an answer.
+      section: "03",
+      q: "Am I eating for it?",
+      verdict:
+        nutritionDays === 0
+          ? "Nothing logged yet."
+          : proteinGood >= Math.ceil(proteinDays / 2)
+            ? `Mostly, yes — ${proteinGood} of ${proteinDays} days hit or solid.`
+            : `Not yet — ${proteinGood} of ${proteinDays} logged days hit or solid.`,
+      detail: [
+        proteinTarget ? `Target is ${proteinTarget} g protein.` : null,
+        nutritionDays === 0
+          ? "One tap a day on Lift is enough to make this section mean something."
+          : `${nutritionDays} days logged in the last four weeks.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    },
   ];
 
   return (
@@ -280,9 +311,7 @@ export default async function ReviewPage() {
           weights={weights}
           bodyFat={bodyFat}
           nutrition={{
-            proteinTarget: proteinTargetG(
-              weights.length ? weights[weights.length - 1].lbs : null,
-            ),
+            proteinTarget,
             calorieTarget: gym?.target ?? null,
           }}
         />

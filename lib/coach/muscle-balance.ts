@@ -29,6 +29,44 @@ export interface StarredLift {
   action: string;
   /** When the working weight last changed, null if it never has. */
   lastMoved: string | null;
+  /**
+   * Top weight of the first session ever logged for this lift, and when.
+   *
+   * The baseline the whole screen is for: "140" means nothing on its own, "100 to 140"
+   * is the progress. Deliberately the first *recorded* session rather than a first
+   * working set or a cleaned-up starting point — it is the honest floor of the record,
+   * and for imported history it is the first row of the spreadsheet.
+   *
+   * Null when there is no history at all. Both are null together.
+   */
+  startWeight: number | null;
+  startDate: string | null;
+  /**
+   * Pounds added since that first session, null when there is nothing to compare.
+   *
+   * Can legitimately be zero (trained, never moved) or negative (came back lighter after
+   * a layoff, which is true and should not be hidden).
+   */
+  gainLbs: number | null;
+  /** How many sessions the lift has, so a one-session "baseline" can be labelled as such. */
+  sessions: number;
+  /**
+   * Heaviest top set ever performed, and the latest one.
+   *
+   * `peakWeight` exists because a bare start-to-now delta lies by omission after a layoff.
+   * Measured on real history: Lat Pulldown reads 145 to 140, a loss of 5 — while the
+   * series is 145, 150, 150, 155, 120 (injury), 140, 140, 140. "Down 5 since August" and
+   * "rebuilt from 120 to 140 in three weeks, 15 off your best" are the same data, and only
+   * one of them is true to what happened.
+   */
+  peakWeight: number | null;
+  latestWeight: number | null;
+  /**
+   * Top set per session, oldest first. Drawn as a sparkline.
+   *
+   * The dip is the point: a chart shows a comeback where a single delta shows a failure.
+   */
+  series: Array<{ date: string; weight: number }>;
 }
 
 export interface MuscleGroupSummary {
@@ -153,14 +191,35 @@ function starredLift(
     }
   }
 
+  const first = mine[0] ?? null;
+  const startWeight = first ? TOP(first) : null;
+
+  // Measured against the latest *performed* top weight, not the next prescription: a
+  // prescribed 145 has not been lifted yet, and counting it as progress would credit work
+  // that has not happened. Falls back to the prescription only when there is no history
+  // to read, where the two are the same thing.
+  const latestPerformed = mine.length ? TOP(mine[mine.length - 1]) : null;
+
+  const workingWeight =
+    prog && prog.action !== "establish_baseline" && prog.nextWeight > 0
+      ? prog.nextWeight
+      : null;
+
+  const series = mine.map((s) => ({ date: ISO(s.date), weight: TOP(s) }));
+
   return {
     name: anchor.name,
-    workingWeight:
-      prog && prog.action !== "establish_baseline" && prog.nextWeight > 0
-        ? prog.nextWeight
-        : null,
+    workingWeight,
     action: prog?.action ?? "establish_baseline",
     lastMoved,
+    startWeight,
+    startDate: first ? ISO(first.date) : null,
+    gainLbs:
+      startWeight !== null && latestPerformed !== null ? latestPerformed - startWeight : null,
+    sessions: mine.length,
+    peakWeight: series.length ? Math.max(...series.map((x) => x.weight)) : null,
+    latestWeight: latestPerformed,
+    series,
   };
 }
 

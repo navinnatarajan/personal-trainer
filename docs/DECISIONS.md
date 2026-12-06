@@ -883,3 +883,57 @@ the evidence against streaks is in that document, measured against his real fift
 — longest streak two weeks, reset to zero three times. Gamification is the stated goal of
 that release, so the design question is which mechanics survive a four-week injury, not
 whether to have any.
+
+## The strength cards show the lift, the baseline and the shape
+
+**2026-12-06** — The three cards reported "140 lb" under a heading of "Back + Arms", with
+"42 sets · stalest 16d" underneath. Two problems, both raised by the user. The number did
+not say which lift it belonged to, and set counts and staleness are inputs, not progress —
+neither changes what you do next on a review screen. Staleness survives as the colour of
+the bar, which is all the attention it was earning.
+
+Each card now names its lift, shows the latest weight, the change since the first logged
+session, and a sparkline of every top set.
+
+**The sparkline is not decoration, and it is the part worth keeping.** Measured on real
+history, the start-to-now delta alone is actively misleading:
+
+| Card | Lift | Series | start → now |
+|---|---|---|---|
+| Back + Arms | Wide Grip Lat Pulldown | 145, 150, 150, 155, **120**, 140, 140, 140 | **−5** |
+| Chest + Shoulders | Incline Bench | 115, 115, 125, 125, 125, 125, 115 | **0** |
+| Legs + Core | Leg Press | 230, 270, 270, **220**, 250, 270 | **+40** |
+
+Two of three cards report no progress or a loss, on lifts that were rebuilt from a 30-day
+injury layoff. "Down 5 since August" and "rebuilt from 120 to 140 in three weeks, 15 off
+your best" are the same data; only the second is true to what happened. So the peak is
+drawn as a dashed reference line on every card and stated in the panel below, and the
+series is charted rather than reduced to one number.
+
+**A note for whoever picks up lock-ins.** The deeper issue is that the first logged session
+is not a starting point — for imported history it is where logging began, mid-journey, and
+here it lands three weeks before an injury. A lock-in window would give the baseline an
+honest meaning for an existing user. That is now a second argument for that feature, from
+a different direction than the consistency one.
+
+## The three verdicts moved to the foot of their sections
+
+**2026-12-06** — They were a stack of three paragraphs above any data. The answer now
+closes the section it is about, which is the order the page is actually read in, and the
+top of the screen starts with something to look at.
+
+Keyed by section rather than ordered, so adding or reordering a section cannot silently
+re-pair them. Section 03 gained a verdict it never had, because there is now nutrition data
+to answer it with.
+
+## Components are rendered against live data in a test now
+
+**2026-12-06** — `components/review-screen.integration.test.tsx` renders the real Review
+screen with the real database behind it and asserts what the markup says. It immediately
+earned its place: it caught that "Wide Grip Lat Pulldown" clips to "Wide Grip Lat Pul…" at
+a third of phone width — the exact guessing the change was meant to remove — and that two
+of my own assertions were checking markup the component deliberately does not render,
+because the detail panel shows one column at a time.
+
+This needed the tsconfig `@/` path alias mirrored into both vitest configs; without it a
+component importing `@/lib/...` cannot be loaded in a test at all.
