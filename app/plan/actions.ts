@@ -31,7 +31,17 @@ export interface ActionResult {
  * result to `week_plans` where the client discovers it by polling. Awaiting it would
  * reintroduce the 70-second request this design exists to avoid.
  */
-export async function requestPlan(notes: string): Promise<ActionResult> {
+/** A day as the check-in form submits it. */
+export interface WeekDayInput {
+  dow: number;
+  canTrain: boolean;
+  durationMin: number | null;
+}
+
+export async function requestPlan(
+  notes: string,
+  days?: WeekDayInput[],
+): Promise<ActionResult> {
   const user = await getUser();
   if (!user) return { ok: false, error: "You are not signed in." };
 
@@ -88,6 +98,40 @@ export async function requestPlan(notes: string): Promise<ActionResult> {
 
   // A replanned week keeps its number: it is the same week, re-planned.
   const weekNumber = active ? active.week_number : await nextWeekNumber(db, user.id);
+
+  // Record the check-in before generating, so what was asked for survives independently
+  // of what the model produced. This writes to `checkins` and nothing else — in
+  // particular it must never touch `day_preferences`, because a week where the user is
+  // travelling is not a change to how they usually train. The override is keyed by week
+  // number, so it expires rather than needing to be undone.
+  if (days?.length) {
+    const clean = days
+      .filter((d) => Number.isInteger(d.dow) && d.dow >= 1 && d.dow <= 7)
+      .map((d) => ({
+        dow: d.dow,
+        canTrain: d.canTrain === true,
+        durationMin:
+          typeof d.durationMin === "number" && d.durationMin >= 5 && d.durationMin <= 300
+            ? Math.round(d.durationMin)
+            : null,
+      }));
+
+    const { error: checkinError } = await db.from("checkins").upsert(
+      {
+        user_id: user.id,
+        week_number: weekNumber,
+        user_constraints: { days: clean },
+        notes: notes.trim() ? notes.trim() : null,
+      },
+      { onConflict: "user_id,week_number" },
+    );
+
+    // Thrown back to the user rather than ignored: generating anyway would silently use
+    // the standing preferences and produce a plan for the wrong week shape.
+    if (checkinError) {
+      return { ok: false, error: `Could not save this week's days: ${checkinError.message}` };
+    }
+  }
 
   const { result, work } = await startGeneration({
     userId: user.id,

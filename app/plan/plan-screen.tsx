@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 
 import { commitPlan, discardDraft, planStatus, requestPlan } from "./actions";
+import type { WeekDayInput } from "./actions";
 import type { GenerationStatus } from "@/lib/coach/run-generation";
 import type { RebuildInfo } from "./actions";
 import { SessionCard, type SessionSummary } from "@/components/session-card";
@@ -19,13 +21,31 @@ const DOW_LABEL: Record<number, string> = {
 const EXPECTED_SEC = 75;
 const POLL_MS = 3000;
 
+/** Seven days, in weekday order, from whatever the standing preference holds. */
+function initialDays(standing: ReadonlyArray<WeekDayInput>): WeekDayInput[] {
+  const byDow = new Map(standing.map((d) => [d.dow, d]));
+  return [1, 2, 3, 4, 5, 6, 7].map((dow) => {
+    const d = byDow.get(dow);
+    return {
+      dow,
+      canTrain: d?.canTrain ?? false,
+      // A day they can train with no length set still needs one to compute with, and 45
+      // is the middle of the offered range rather than a number derived from nothing.
+      durationMin: d?.canTrain ? (d.durationMin ?? 45) : (d?.durationMin ?? null),
+    };
+  });
+}
+
 export function PlanScreen({
   initialStatus,
   checkinDow,
+  standingDays,
   rebuild,
 }: {
   initialStatus: GenerationStatus | null;
   checkinDow: number;
+  /** The user's usual week, from day_preferences. Prefills the editor; never written to. */
+  standingDays: WeekDayInput[];
   rebuild: RebuildInfo | null;
 }) {
   const [status, setStatus] = useState(initialStatus);
@@ -33,6 +53,9 @@ export function PlanScreen({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [committed, setCommitted] = useState(false);
+  const baseline = initialDays(standingDays);
+  const [days, setDays] = useState<WeekDayInput[]>(baseline);
+  const daysChanged = JSON.stringify(days) !== JSON.stringify(baseline);
 
   const generating = status?.status === "generating";
 
@@ -56,7 +79,7 @@ export function PlanScreen({
   function generate() {
     setError(null);
     startTransition(async () => {
-      const res = await requestPlan(notes);
+      const res = await requestPlan(notes, days);
       if (!res.ok) {
         setError(res.error ?? "Could not start generating.");
         return;
@@ -93,7 +116,10 @@ export function PlanScreen({
         const withCorrection = correction?.trim()
           ? `${notes}\n\nChange from the last version: ${correction.trim()}`.trim()
           : notes;
-        const again = await requestPlan(withCorrection);
+        // Days passed here too: a regenerate is the same week re-planned, and the editor
+        // still holds what was chosen. Omitting them would leave the stored override and
+        // the screen free to disagree.
+        const again = await requestPlan(withCorrection, days);
         if (!again.ok) {
           setError(again.error ?? "Could not start generating.");
           return;
@@ -125,6 +151,9 @@ export function PlanScreen({
           <CheckIn
             notes={notes}
             setNotes={setNotes}
+            days={days}
+            setDays={setDays}
+            daysChanged={daysChanged}
             onGenerate={generate}
             pending={pending}
             checkinDow={checkinDow}
@@ -170,12 +199,18 @@ export function PlanScreen({
 function CheckIn({
   notes,
   setNotes,
+  days,
+  setDays,
+  daysChanged,
   onGenerate,
   pending,
   checkinDow,
 }: {
   notes: string;
   setNotes: (v: string) => void;
+  days: WeekDayInput[];
+  setDays: (v: WeekDayInput[]) => void;
+  daysChanged: boolean;
   onGenerate: () => void;
   pending: boolean;
   checkinDow: number;
@@ -192,20 +227,23 @@ function CheckIn({
         </p>
       </div>
 
+      <WeekDays days={days} setDays={setDays} changed={daysChanged} />
+
       <div className="flex flex-col gap-[7px]">
         <span className="font-sans text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
-          Anything changed this week?
+          Anything else about this week?
         </span>
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           rows={5}
-          placeholder="Shoulder's cranky on overhead pressing. Volleyball Thursday. Travelling Wednesday."
+          placeholder="Shoulder's cranky on overhead pressing. Hotel gym — dumbbells and cables only. Volleyball Thursday."
           className="w-full rounded-[12px] border border-line bg-card-2 px-3 py-3 font-sans text-[14px] leading-relaxed text-bone placeholder:text-steel/70"
         />
         <p className="text-[12px] leading-relaxed text-muted">
-          Injuries, events, how last week actually felt. A stated injury outranks an earned
-          weight increase.
+          Injuries, soreness, a borrowed gym, events. Days and session lengths are set
+          above — this is for everything that has no box. A stated injury outranks an
+          earned weight increase.
         </p>
       </div>
 
@@ -221,6 +259,100 @@ function CheckIn({
         Takes about a minute. You can close this and come back.
       </p>
     </>
+  );
+}
+
+const DURATIONS = [30, 45, 60, 75, 90] as const;
+
+/**
+ * This week's days, prefilled from the standing preference.
+ *
+ * Structured rather than prose because the planner computes with these: the split
+ * recommendation and the capacity advice both come from day count and session length, and
+ * a sentence in the notes could not reach them — it would be honoured in the exercise
+ * selection while the advice was still being computed from a normal week.
+ *
+ * Everything here is scoped to the coming week. The copy says so, and the action writes to
+ * `checkins` rather than `day_preferences`, so changing a day for a travel week does not
+ * quietly redefine how the user usually trains.
+ */
+function WeekDays({
+  days,
+  setDays,
+  changed,
+}: {
+  days: WeekDayInput[];
+  setDays: (v: WeekDayInput[]) => void;
+  changed: boolean;
+}) {
+  const set = (dow: number, patch: Partial<WeekDayInput>) =>
+    setDays(days.map((d) => (d.dow === dow ? { ...d, ...patch } : d)));
+
+  const training = days.filter((d) => d.canTrain);
+  const total = training.reduce((a, d) => a + (d.durationMin ?? 0), 0);
+
+  return (
+    <div className="flex flex-col gap-[7px]">
+      <span className="font-sans text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
+        Days this week
+      </span>
+
+      <div className="flex flex-col gap-1.5 rounded-[12px] border border-line bg-card p-2">
+        {days.map((d) => (
+          <div key={d.dow} className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => set(d.dow, { canTrain: !d.canTrain })}
+              aria-pressed={d.canTrain}
+              className={`flex min-h-[44px] w-[76px] shrink-0 items-center justify-center rounded-[10px] border font-sans text-[12px] font-bold uppercase tracking-[0.08em] ${
+                d.canTrain
+                  ? "border-sage bg-sage/15 text-sage"
+                  : "border-line bg-card-2 text-steel"
+              }`}
+            >
+              {DOW_LABEL[d.dow]}
+            </button>
+
+            {d.canTrain ? (
+              <div className="flex min-w-0 flex-1 gap-1">
+                {DURATIONS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => set(d.dow, { durationMin: m })}
+                    aria-pressed={d.durationMin === m}
+                    className={`min-h-[44px] flex-1 rounded-[10px] border font-mono text-[12px] tabular-nums ${
+                      d.durationMin === m
+                        ? "border-bone bg-card-2 text-bone"
+                        : "border-line text-steel"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="flex min-h-[44px] flex-1 items-center px-1 text-[12.5px] text-steel">
+                Not training
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[12px] leading-relaxed text-muted">
+        {training.length === 0
+          ? "No training days selected — the coach will plan a rest week and say why."
+          : `${training.length} ${training.length === 1 ? "day" : "days"}, ${total} min total.`}{" "}
+        {changed ? (
+          <span className="text-clay">
+            Changed for this week only. Your usual week is untouched.
+          </span>
+        ) : (
+          "Prefilled from your usual week. Change any of it just for this week."
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -569,6 +701,10 @@ function Committed({
       <h1 className="font-display text-[25px] font-semibold uppercase leading-[1.08] tracking-[-0.025em] text-bone">
         {plan.headline}
       </h1>
+      <p className="text-[13px] leading-relaxed text-muted">
+        {plan.sessions.filter((x) => !/rest/i.test(x.session_name)).length} sessions, and
+        the coach&apos;s note for the week, are on Lift.
+      </p>
 
       {/* Surfaced rather than buried: a plan built before the profile changed is working
           from data the user has already corrected, and they have no way to know that. */}
@@ -610,11 +746,21 @@ function Committed({
         </div>
       )}
 
-      <WeekNote text={plan.week_note} />
+      {/*
+        No session list and no week note here any more. Both now live on Lift — the note
+        collapsed under the hero card, the sessions as the seven-day strip that screen is
+        built around. A second copy on this tab was the duplication that made Plan feel
+        redundant, and keeping it would mean two places to fix when either changes.
 
-      {plan.sessions.map((s, i) => (
-        <SessionCard key={`${s.dow}-${s.date}`} session={toSummary(s)} defaultOpen={i === 0} />
-      ))}
+        What stays is everything Lift cannot do: the rebuild affordance below, and the
+        check-in flow this screen becomes for the rest of the week.
+      */}
+      <Link
+        href="/"
+        className="w-full rounded-full bg-sage px-5 py-3.5 text-center font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-ink"
+      >
+        See the week on Lift
+      </Link>
 
       {rebuild && rebuild.loggedSets > 0 && (
         <p className="text-[12px] leading-relaxed text-muted">

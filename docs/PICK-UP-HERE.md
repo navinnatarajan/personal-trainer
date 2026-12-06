@@ -6,8 +6,8 @@ Everything below is committed and pushed; nothing is half-built.
 
 | | |
 |---|---|
-| Migrations | 22, all applied live |
-| Tests | 287 unit, passing; `tsc` and `eslint` clean |
+| Migrations | 23, all applied live |
+| Tests | 300 unit, passing; `tsc` and `eslint` clean |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
@@ -91,6 +91,20 @@ a new person takes: 0 exercises, sign in, RPC returns 61, second call returns 0,
 the existing user's rows visible, user deleted and the rows cascaded. The existing
 library stayed at 37 throughout.
 
+**Weekly constraints are a real input** (`0023`). Days and session lengths are captured at
+the check-in, prefilled from `day_preferences` and editable for the week only. Verified
+live: an override of two 40-minute days drops `sessionsPerWeek` from 4 to 2, recomputes
+capacity to 30 sets, tells the model the days are this week's and not a habit change, and
+leaves `day_preferences` byte-identical. A different week number is unaffected, and an
+override with no days asks for a rest week explicitly.
+
+**Plan lost its duplicate.** The week note is on Lift, collapsed under the hero card, and
+the committed state no longer repeats the session list. The draft review still shows the
+full plan, because that is where a week gets approved.
+
+**The tab bar is tappable.** 56px targets and `env(safe-area-inset-bottom)` padding, with
+`viewportFit: "cover"` so the inset resolves at all. Needs his eyes on a real phone.
+
 **Glutes exists as a muscle group** with 7 movements, and is checked as a secondary group.
 The checkers now take `availableGroups` so a gap the user has no movement for is not
 reported as a planning failure.
@@ -106,18 +120,19 @@ real prompt against an empty library.
 
 ## Next, in order
 
-1. **Generate a plan and read it.** Everything above changes what the model sees — the
-   principles, the split and capacity advice, logged activity, muscle-group gaps — and none
-   of it has yet produced a plan. The acceptance test is whether the week note answers the
-   findings rather than ignoring them, and whether the capacity advice appears when it
-   should.
-2. **Log a session with the new Lift screen in the gym.** The screen is wired and typechecks;
-   it has not been used standing at a rack.
-3. **Per-group set counts as a displayed metric.** Still open, and deliberately so: capacity
-   is derivable, allocation is not. Two attempts at a model for it were made up — a fudge
-   factor, then invented templates that pinned shoulders at 6 sets regardless of the split.
-   Do not invent a third. Either measure it from real weeks or leave it out.
-4. **Reminders**, still deferred — see below.
+1. **His check-in run on 6 Dec**, with the new day editor and a travel week. Feedback from
+   that comes first.
+2. **A second user onboarded.** The library path is built and proven end to end; what is
+   untested is a real person going through onboarding and a first plan with no history, where
+   every lift is `establish_baseline`.
+3. **`Glutes` promoted by goal.** The `glute_focus` goal plus goal-dependent tiering, so a
+   glute-priority user gets two sessions a week and a capacity floor that budgets for it.
+   The library and the secondary tier are already in place.
+4. **Plan becomes a flow** launched from Lift's check-in row rather than a tab, freeing the
+   fourth slot. Deliberately after the check-in feedback: if the wizard turns out to need a
+   permanent home, that changes the answer.
+5. **Lock-in periods**, as their own release with gamification. Parked by the user — see
+   DECISIONS.
 
 ## Deferred with reasons
 

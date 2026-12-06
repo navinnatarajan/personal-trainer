@@ -24,14 +24,36 @@ export default async function PlanPage() {
   }
   if (!profile?.onboarded_at) redirect("/onboarding");
 
-  const [status, rebuild] = await Promise.all([
+  const [status, rebuild, dayPrefs] = await Promise.all([
     getGenerationStatus(serviceClient(), user.id),
     rebuildInfo(),
+    supabase
+      .from("day_preferences")
+      .select("dow, can_train, duration_min")
+      .eq("user_id", user.id),
   ]);
+
+  // Prefills the check-in's day editor. A read failure here must not silently present an
+  // empty week as the user's usual one — they would correct it by hand without knowing
+  // anything was wrong, and the correction would be stored as this week's override.
+  if (dayPrefs.error) {
+    throw new Error(
+      `Could not load your usual week: ${dayPrefs.error.message}. Reload and try again.`,
+    );
+  }
 
   return (
     <>
-      <PlanScreen initialStatus={status} checkinDow={profile.checkin_dow} rebuild={rebuild} />
+      <PlanScreen
+        initialStatus={status}
+        checkinDow={profile.checkin_dow}
+        rebuild={rebuild}
+        standingDays={(dayPrefs.data ?? []).map((d) => ({
+          dow: d.dow as number,
+          canTrain: d.can_train as boolean,
+          durationMin: (d.duration_min ?? null) as number | null,
+        }))}
+      />
       <TabBar active="plan" />
     </>
   );

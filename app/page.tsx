@@ -40,7 +40,7 @@ export default async function HomePage() {
 
   const { data: activePlan } = await supabase
     .from("week_plans")
-    .select("id, week_number, headline, starts_on")
+    .select("id, week_number, headline, starts_on, notes")
     .eq("user_id", user.id)
     .eq("status", "active")
     .maybeSingle();
@@ -272,6 +272,7 @@ export default async function HomePage() {
           weekNumber={activePlan.week_number}
           firstName={firstName(profile.display_name)}
           checkin={checkin}
+          weekNote={(activePlan.notes ?? null) as string | null}
           weight={{
             todayLbs: weightRows.find((r) => r.date === today)?.lbs ?? null,
             previousLbs: weightRows.find((r) => r.date !== today)?.lbs ?? null,

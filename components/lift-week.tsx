@@ -52,6 +52,7 @@ export function LiftWeek({
   weekNumber,
   firstName,
   checkin,
+  weekNote,
   weight,
   daily,
 }: {
@@ -59,6 +60,8 @@ export function LiftWeek({
   today: string;
   weekNumber: number;
   firstName: string;
+  /** The coach's note for this week. Null before a plan is committed. */
+  weekNote: string | null;
   /** Null when the check-in day is not in this week. */
   checkin: { label: string; sub: string; due: boolean } | null;
   weight: { todayLbs: number | null; previousLbs: number | null; previousDate: string | null };
@@ -150,6 +153,8 @@ export function LiftWeek({
 
       <FocusCard cell={cell} today={today} />
 
+      <WeekNote text={weekNote} />
+
       <WeightInput
         todayLbs={weight.todayLbs}
         previousLbs={weight.previousLbs}
@@ -189,6 +194,46 @@ export function LiftWeek({
  * Sage when the selected day is today, so today keeps its prominence without the layout
  * having to special-case it. Four shapes, because a day is not always a prescription.
  */
+/**
+ * The coach's reasoning for the week, collapsed.
+ *
+ * It lived only on the Plan tab, which is the half of that tab's redundancy nobody
+ * noticed: the session list was duplicated, this was not available anywhere else. It is
+ * the paragraph that explains why the week looks the way it does, so it belongs on the
+ * screen that gets opened every day — but collapsed, because it is read once a week and
+ * this screen's job is getting from the door to the first set.
+ */
+function WeekNote({ text }: { text: string | null }) {
+  if (!text?.trim()) return null;
+  const paragraphs = text
+    .split(/\n{2,}|(?<=\.)\s{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  return (
+    <details className="group rounded-[16px] border border-line bg-card">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3">
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss">
+          Why this week looks like this
+        </span>
+        <span className="ml-auto font-mono text-[10px] text-steel group-open:hidden">
+          Read
+        </span>
+        <span className="ml-auto hidden font-mono text-[10px] text-steel group-open:inline">
+          Hide
+        </span>
+      </summary>
+      <div className="flex flex-col gap-2.5 px-3.5 pb-3.5">
+        {paragraphs.map((p, i) => (
+          <p key={i} className="text-[13px] leading-relaxed text-muted">
+            {p}
+          </p>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function FocusCard({ cell, today }: { cell: DayCell; today: string }) {
   const p = cell.planned;
   const a = cell.actual;

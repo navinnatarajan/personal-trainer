@@ -102,6 +102,15 @@ export interface StatedAvailability {
    * an upper bound — seven free evenings and four intended sessions is the normal case.
    */
   sessionsPerWeek: number | null;
+  /**
+   * True when these days came from this week's check-in rather than the standing
+   * preference.
+   *
+   * Rendered into the prompt, because the two mean different things: a one-off travel week
+   * is not a change of habit, and a coach told "two days" without that distinction would
+   * reasonably conclude the user had scaled back and reprogramme around it.
+   */
+  availabilityOverridden: boolean;
   days: Array<{ dow: number; durationMin: number | null }>;
   checkinDow: number;
 }

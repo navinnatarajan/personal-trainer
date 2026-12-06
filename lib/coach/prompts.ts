@@ -298,6 +298,22 @@ export function renderContext(
   }
 
   L.push("## Days available this week");
+  // Whether these are the usual days matters, and the model cannot infer it. Told "two
+  // days" with no qualifier it would reasonably conclude the user had scaled back and
+  // reprogramme the block around that; a travel week is not a change of habit.
+  if (ctx.stated.availabilityOverridden) {
+    L.push(
+      "These are **this week only**, set at the check-in — not their usual week. Build" +
+        " around them without treating it as a permanent change, and do not rewrite their" +
+        " programme on the strength of it.",
+    );
+  }
+  if (!ctx.stated.days.length) {
+    L.push(
+      "They have said they cannot train at all this week. Return a plan of rest days and" +
+        " say why in the week note; do not invent sessions.",
+    );
+  }
   for (const d of ctx.stated.days) {
     L.push(`- ${DOW[d.dow]}: ${d.durationMin ?? "no budget set"} min`);
   }

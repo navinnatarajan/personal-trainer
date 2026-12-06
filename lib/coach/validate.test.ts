@@ -31,14 +31,20 @@ function context(): CoachContext {
       trainingLevel: "intermediate",
       splitPreference: "coach_decides",
     },
-    stated: { sessionsPerWeek: 4, days: [{ dow: 6, durationMin: 60 }], checkinDow: 7 },
+    stated: {
+      sessionsPerWeek: 4,
+      availabilityOverridden: false,
+      days: [{ dow: 6, durationMin: 60 }],
+      checkinDow: 7,
+    },
     activities: [],
     measured: {
       weightLbs: null, weightTrend7d: null, weightChange30d: null,
       waistIn: null, waistToHeight: null, asOf: null,
     },
     observed: {
-      sessionsPerWeek: 0, byWeekday: [], bySessionType: [],
+      sessionsPerWeek: 0,
+      byWeekday: [], bySessionType: [],
       medianSessionMin: null, budgetedSessionMin: 60,
       daysSinceLastSession: null, totalSessions: 0,
     },

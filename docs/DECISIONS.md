@@ -814,3 +814,72 @@ place: an absence of data is not a fact about the user.
 
 The group-frequency statement is now built from the two tier lists rather than written
 alongside them, so adding a group rewrites the sentence the model reads.
+
+## Weekly constraints are structured; prose is for what has no box
+
+**2026-12-06** — The only per-week input was free text, and `## Days available this week`
+was rendered from `day_preferences` — a standing preference. So a travel week could be
+described in prose and hoped for, while the split recommendation and the capacity advice
+were still computed from a normal week. Prose reaches the model's judgement; it cannot
+reach a calculation.
+
+Days and session lengths are now captured at the check-in, prefilled from the standing
+preference and editable for the week. The notes box keeps everything that genuinely has no
+structure: soreness, a borrowed gym, an event, how last week felt.
+
+Two properties are load-bearing, and both are verified against live data:
+
+- **The override never writes to `day_preferences`.** It goes to `checkins.user_constraints`
+  and is keyed by week number, so it expires on its own rather than needing to be undone.
+  A week spent travelling is not a change to how someone usually trains.
+- **The prompt says the days are this week's.** Told "two days" with no qualifier, the
+  model would reasonably conclude the user had scaled back and reprogramme the block around
+  it.
+
+`sessionsPerWeek` is now the lower of the stated commitment and the days available. Taking
+the commitment alone plans four sessions into two days; taking the day count alone plans
+six for somebody who said four.
+
+An override with no days in it is a legitimate answer — "I cannot train this week" — so
+`parseWeeklyDays` returns null for absent input and `[]` for an empty override, and the two
+are never conflated. The prompt then asks for a rest week explicitly rather than letting
+the model invent sessions.
+
+## Plan keeps the workflow and loses the duplicate
+
+**2026-12-06** — The week note and the session list are gone from Plan's committed state.
+Both now live on Lift: the sessions as the seven-day strip that screen is built around, the
+note collapsed under the hero card. That was the duplication that made the tab feel
+redundant, and keeping both would mean two places to fix whenever either changed.
+
+What stays on Plan is everything Lift cannot do: the check-in, generation, failure and
+draft-review states, and the rebuild affordance for a plan built before the profile
+changed. The draft review deliberately keeps the full plan — that is the screen where a
+week is approved, and approving it one card at a time is worse.
+
+## The tab bar was inside the phone's home-gesture strip
+
+**2026-12-06** — Reported as "too narrow and tough to click with the phone's swipe up to
+close". The cause was measurable: a 10px label with `py-1` inside a `pb-3.5` bar gave each
+target about 20px of height, sitting in the bottom strip the system claims for its own
+gesture. A tap aimed at a tab was competing with swipe-up and often losing.
+
+Targets are now 56px — Apple asks 44pt and Android 48dp, and this is used one-handed with
+a thumb, so clearing both with room to spare is the point — and the bar pads its bottom by
+`max(10px, env(safe-area-inset-bottom))`, which lifts every target clear of the system
+strip instead of overlapping it. That needs `viewportFit: "cover"` in the root viewport
+export, without which `env()` resolves to zero and the fix silently does nothing.
+
+## Lock-in periods, deferred to a release of their own
+
+**2026-12-06** — Analysed and recommended in `PLAN-lockins-goals-and-navigation.md`, then
+deferred by the user, with better reasoning than the case for building it now: the core app
+is what feedback is being gathered on, and adding a feature whose view he cannot yet picture
+makes that harder, not easier. He wants lock-ins to carry badges, challenges and
+leaderboards as their own release.
+
+The analysis stands and should be re-read rather than redone. One thing to carry forward:
+the evidence against streaks is in that document, measured against his real fifteen weeks
+— longest streak two weeks, reset to zero three times. Gamification is the stated goal of
+that release, so the design question is which mechanics survive a four-week injury, not
+whether to have any.

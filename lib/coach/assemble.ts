@@ -25,6 +25,7 @@ import {
   markStatementRecency,
 } from "./derive";
 import { activeRules } from "./rules";
+import { parseWeeklyDays, resolveAvailability, sessionsThisWeek } from "./weekly-availability";
 import type {
   ActivityFact,
   CoachContext,
@@ -278,11 +279,27 @@ export async function assembleCoachContext(
     can_train: boolean;
     duration_min: number | null;
   }>;
-  const trainingDays = dayPrefs.filter((d) => d.can_train);
+  // This week's availability, which may have been overridden at the check-in. The
+  // override replaces the standing days for this week only — nothing here writes back to
+  // day_preferences, and it is keyed by week number so it expires on its own.
+  const thisWeekCheckin = ((checkinRes.data ?? []) as Array<{
+    week_number: number;
+    user_constraints: unknown;
+  }>).find((c) => c.week_number === opts.currentWeek);
 
-  // The most common budget across training days: what "a normal session" means here.
+  const availability = resolveAvailability({
+    standing: dayPrefs.map((d) => ({
+      dow: d.dow,
+      canTrain: d.can_train,
+      durationMin: d.duration_min,
+    })),
+    weekly: parseWeeklyDays(thisWeekCheckin?.user_constraints),
+  });
+
+  // The most common budget across the days actually available this week: what "a normal
+  // session" means for this week, not in general.
   const budgeted = modeOf(
-    trainingDays.map((d) => d.duration_min).filter((d): d is number => d !== null),
+    availability.days.map((d) => d.durationMin).filter((d): d is number => d !== null),
   );
 
   const observed = deriveObservedBehaviour(
@@ -419,8 +436,15 @@ export async function assembleCoachContext(
         (profile.split_preference ?? "coach_decides") as GoalFacts["splitPreference"],
     },
     stated: {
-      sessionsPerWeek: profile.sessions_per_week ?? null,
-      days: trainingDays.map((d) => ({ dow: d.dow, durationMin: d.duration_min })),
+      // The lower of what they committed to and what this week allows: four sessions
+      // cannot go into two available days, and a six-day week is not what somebody who
+      // said four meant.
+      sessionsPerWeek: sessionsThisWeek(
+        profile.sessions_per_week ?? null,
+        availability.days.length,
+      ),
+      days: availability.days,
+      availabilityOverridden: availability.overridden,
       checkinDow: profile.checkin_dow,
     },
     activities: ((activityRes.data ?? []) as Array<{
