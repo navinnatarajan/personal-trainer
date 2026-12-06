@@ -97,6 +97,27 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   );
   if (dayError) return { ok: false, errors: [dayError.message] };
 
+  // --- the exercise library ---
+  //
+  // Before exclusions, and that ordering is load-bearing: the exclusion step below is an
+  // UPDATE matched on name, so for a user with no rows it silently matched nothing and
+  // every "won't do" they ticked was discarded.
+  //
+  // Declines on its own if they already have a library, so re-running onboarding cannot
+  // overwrite one. The returned count is the whole library, not the number inserted.
+  const { data: seeded, error: seedError } = await supabase.rpc("seed_exercise_library");
+  if (seedError) {
+    return {
+      ok: false,
+      errors: [`Could not set up your exercise library: ${seedError.message}`],
+    };
+  }
+  if (seeded === 0) {
+    // Expected for anyone re-running onboarding. Worth distinguishing from a failure only
+    // in the logs, because a brand-new user getting 0 here means a plan cannot be built.
+    console.info(`onboarding: library already present for ${user.id}`);
+  }
+
   // --- exclusions ---
   //
   // Reset then apply, so unticking something in a later run actually un-excludes it.

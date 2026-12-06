@@ -757,3 +757,60 @@ while the context had loaded four reported every primary group as badly under-tr
 the sessions were missing, not the training, and the output was indistinguishable from a
 real finding. The window is now read from `ctx.windowWeeks`. The general form: a derivation
 that filters a window must take it from whatever loaded the data, never restate it.
+
+## The library is global as a source, per-user as rows
+
+**2026-12-06** — There was no code path giving a new user any exercises, so user two of any
+sex onboarded into an empty library and plan generation could not work. The architecture
+this was measured against calls the library global, and that is right — but the per-user
+copy has to stay, for two reasons that are not going away:
+
+- `set_logs.exercise_id` points at a user's row. A shared row cannot carry one person's
+  history, and repointing history at a global row would mean one person's logged sets
+  hanging off a row another person can exclude.
+- `preference` (favourite / excluded / anchor) is per-user by definition. One person's
+  excluded lift is another's anchor.
+
+So `exercise_library` is the global source of truth, readable by any signed-in user and
+writable by nobody — changes ship as migrations. `seed_exercise_library()` copies it into
+`exercises` for the caller, and **declines if they already have a library**. Not an upsert:
+the one existing user built his library from real history, and silently adding 30
+movements to it would change what the coach may program without him asking.
+
+Divergence after seeding is correct behaviour, not drift. One person's gym has a hack
+squat and another's does not.
+
+## Equipment had to be populated for the gate to mean anything
+
+**2026-12-06** — 35 of the 37 existing exercise rows had `equipment` null, and null passes
+the filter in `assemble.ts` by design — absence of data is not evidence the gym lacks it.
+Correct for imported history, but it left the gate close to inert, which only went
+unnoticed because there was one user and the gym matched the library.
+
+Every row in `exercise_library` carries equipment, using the onboarding vocabulary
+lowercased. Verified live: zero non-bodyweight rows without equipment, and a
+dumbbells-only user still gets a compound for all five primary groups — Chest, Back, Legs,
+Glutes and Shoulders. Without that last property a traveller or a home-gym user would get
+a library the coach cannot build a plan from.
+
+## Glutes is a secondary group, and only checked if the user can train it
+
+**2026-12-06** — The new library has Glutes as its own muscle group. Filed under Legs,
+glute work is invisible to anyone tracking it, which defeats the point of grouping by
+muscle at all.
+
+That forced a tier decision. Promoting Glutes to `PRIMARY_GROUPS` would raise
+`CAPACITY_FLOOR` from 40 sets to 50 for every user, including those who never asked for
+glute work. Leaving it out of both tiers would make it invisible to every check — exactly
+the failure the tiers exist to prevent. So it joins `SECONDARY_GROUPS`: one direct session
+a week. Tiering by goal is the real answer and arrives with `glute_focus`.
+
+A consequence worth recording, because it was nearly shipped as a bug: with Glutes in a
+tier, the existing user's plans would carry "Glutes gets no direct work" forever — his
+library has no glute movement, so the model is told to answer a finding it cannot act on.
+The checkers now take `availableGroups` and only report gaps the user can close. An absent
+list checks everything; an empty list checks nothing. Same lesson as before, in a new
+place: an absence of data is not a fact about the user.
+
+The group-frequency statement is now built from the two tier lists rather than written
+alongside them, so adding a group rewrites the sentence the model reads.

@@ -28,6 +28,39 @@ import {
   type Split,
 } from "./splits";
 
+/**
+ * Groups that need at least one direct session a week, rather than two.
+ *
+ * Glutes is here rather than in PRIMARY_GROUPS on purpose. It is now a real group in the
+ * library, so leaving it out of both tiers would make it invisible to every check — the
+ * failure this list exists to prevent. Promoting it to primary would raise CAPACITY_FLOOR
+ * from 40 sets to 50 for every user, including those who have never asked for glute work.
+ * The right answer is tiering by goal, which arrives with the glute_focus goal; one direct
+ * session a week is the honest floor until then.
+ */
+export const SECONDARY_GROUPS = ["Biceps", "Triceps", "Core", "Glutes"] as const;
+
+/**
+ * Narrows a tier to the groups this user can actually train.
+ *
+ * No list means no information, which is different from an empty one — an absent
+ * `availableGroups` checks everything, an empty array checks nothing.
+ */
+function trainable(
+  tier: ReadonlyArray<string>,
+  available: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> {
+  if (!available) return tier;
+  const set = new Set(available);
+  return tier.filter((g) => set.has(g));
+}
+
+/** "a, b and c" — for statements built from the group lists rather than written twice. */
+function joinWords(words: ReadonlyArray<string>): string {
+  if (words.length <= 1) return words[0] ?? "";
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
 export type Severity = "info" | "caution";
 
 export interface Finding {
@@ -55,12 +88,23 @@ export interface PlanCheckInput {
   dayBudgets: number[];
   /** Lengths of days that are available but unused, so advice can cost a fix. */
   unusedBudgets: number[];
+  /**
+   * Muscle groups the user can actually train, from their library.
+   *
+   * Omit to check every group. Passing it stops the checks reporting a gap the user has
+   * no way to close: a library with no glute movement in it cannot produce glute work, so
+   * "Glutes gets no direct work" would be a warning about the library disguised as a
+   * warning about the plan, and the model would be told to answer something it cannot.
+   */
+  availableGroups?: ReadonlyArray<string>;
 }
 
 export interface ActualCheckInput {
   /** One entry per session performed, in the window being reviewed. */
   performed: SessionGroups[];
   weeks: number;
+  /** As PlanCheckInput.availableGroups. Omit to review every group. */
+  availableGroups?: ReadonlyArray<string>;
 }
 
 export interface Principle {
@@ -125,17 +169,21 @@ export const PRINCIPLES: Principle[] = [
   {
     slug: "group-frequency",
     title: "Train each major group twice a week",
+    // Built from the same two lists the checkers iterate, so the sentence the model reads
+    // cannot disagree with what is actually enforced. Adding a group to either list
+    // rewrites this automatically.
     statement:
-      "Chest, back, legs and shoulders should each be trained at least twice in the week. " +
-      "Arms and core need at least once directly; the compounds cover the rest.",
+      `${joinWords(PRIMARY_GROUPS)} should each be trained at least twice in the week. ` +
+      `${joinWords(SECONDARY_GROUPS)} need at least once directly; the compounds cover ` +
+      "the rest.",
     rationale:
       "Two sessions a week beats one at the same total volume for muscle growth. It is the " +
       "single most consistent finding in the training-frequency literature.",
     tier: "default",
-    checkPlan: ({ sessions }) => {
+    checkPlan: ({ sessions, availableGroups }) => {
       const counts = countByGroup(sessions);
       const out: Finding[] = [];
-      for (const g of PRIMARY_GROUPS) {
+      for (const g of trainable(PRIMARY_GROUPS, availableGroups)) {
         const n = counts.get(g) ?? 0;
         if (n < 2) {
           out.push({
@@ -148,7 +196,7 @@ export const PRINCIPLES: Principle[] = [
           });
         }
       }
-      for (const g of ["Biceps", "Triceps", "Core"]) {
+      for (const g of trainable(SECONDARY_GROUPS, availableGroups)) {
         if ((counts.get(g) ?? 0) === 0) {
           out.push({
             principle: "group-frequency",
@@ -159,10 +207,10 @@ export const PRINCIPLES: Principle[] = [
       }
       return out;
     },
-    checkActual: ({ performed, weeks }) => {
+    checkActual: ({ performed, weeks, availableGroups }) => {
       const counts = countByGroup(performed);
       const out: Finding[] = [];
-      for (const g of PRIMARY_GROUPS) {
+      for (const g of trainable(PRIMARY_GROUPS, availableGroups)) {
         const n = counts.get(g) ?? 0;
         const perWeek = n / Math.max(1, weeks);
         if (perWeek < 2) {

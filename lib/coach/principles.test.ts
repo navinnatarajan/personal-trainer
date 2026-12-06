@@ -114,6 +114,49 @@ describe("checkPlan on his actual live week", () => {
   });
 });
 
+// Added when Glutes entered SECONDARY_GROUPS. The user whose library has no glute
+// movement must not be told his plan is missing glute work — he cannot act on it, and the
+// model is instructed to answer every finding.
+describe("gaps the user cannot close are not reported", () => {
+  const noGlutes: SessionGroups[] = [
+    s("2026-12-07", 1, ["Chest", "Back", "Legs", "Shoulders", "Biceps", "Core"]),
+    s("2026-12-09", 3, ["Chest", "Back", "Legs", "Shoulders", "Triceps", "Core"]),
+    s("2026-12-11", 5, ["Chest", "Back", "Legs", "Shoulders", "Biceps", "Triceps"]),
+  ];
+  const input = {
+    sessions: noGlutes,
+    sessionsPerWeek: 3,
+    split: "full_body" as const,
+    dayBudgets: [60, 60, 60],
+    unusedBudgets: [],
+  };
+
+  it("reports the gap when the library has glute movements", () => {
+    const found = checkPlanAgainstPrinciples({
+      ...input,
+      availableGroups: ["Chest", "Back", "Legs", "Glutes", "Shoulders", "Biceps", "Triceps", "Core"],
+    });
+    expect(found.map((f) => f.message).join(" ")).toContain("Glutes gets no direct work");
+  });
+
+  it("stays silent when the library has none", () => {
+    const found = checkPlanAgainstPrinciples({
+      ...input,
+      availableGroups: ["Chest", "Back", "Legs", "Shoulders", "Biceps", "Triceps", "Core"],
+    });
+    expect(found).toEqual([]);
+  });
+
+  it("checks everything when no library is given, rather than nothing", () => {
+    const found = checkPlanAgainstPrinciples(input);
+    expect(found.map((f) => f.message).join(" ")).toContain("Glutes");
+  });
+
+  it("an empty library is not the same as an absent one", () => {
+    expect(checkPlanAgainstPrinciples({ ...input, availableGroups: [] })).toEqual([]);
+  });
+});
+
 describe("a clean week produces no findings", () => {
   it("passes full body on Mon, Wed, Fri with long enough sessions", () => {
     const clean: SessionGroups[] = [
@@ -127,6 +170,9 @@ describe("a clean week produces no findings", () => {
       split: "full_body",
       dayBudgets: [60, 60, 60],
       unusedBudgets: [],
+      // Spelled out rather than omitted: this fixture has no glute work, and with Glutes
+      // in SECONDARY_GROUPS an omitted library would correctly flag it.
+      availableGroups: ["Chest", "Back", "Legs", "Shoulders", "Biceps", "Triceps", "Core"],
     });
     expect(found).toEqual([]);
   });

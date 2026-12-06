@@ -6,8 +6,8 @@ Everything below is committed and pushed; nothing is half-built.
 
 | | |
 |---|---|
-| Migrations | 21, all applied live |
-| Tests | 283 unit, passing; `tsc` and `eslint` clean |
+| Migrations | 22, all applied live |
+| Tests | 287 unit, passing; `tsc` and `eslint` clean |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
@@ -74,6 +74,26 @@ Draft plans only, enforced in the database.
 Both are generated from the live database, which caught four structural bugs that reading
 the source did not: fabricated weekday labels, a seven-column grid on a four-day week, an
 unplanned session invisible to a plan-scoped query, and a chip whose radio had no card.
+
+## Shipped 6 Dec
+
+**A global exercise library, and a new user can get one** (`0022`). This was the blocker
+under all three December questions: no code path gave a new user any exercises, so the
+coach prompt's library block rendered empty while still telling the model to use those
+names exactly. `exercise_library` holds 61 movements, global and migration-only;
+`seed_exercise_library()` copies them for the caller and declines if they already have a
+library. Onboarding calls it **before** the exclusions step, which was itself silently
+broken for new users — exclusions are an UPDATE matched on name, so with no rows every
+"won't do" they ticked was discarded.
+
+Proven end to end against the live database with a throwaway user, which is the exact path
+a new person takes: 0 exercises, sign in, RPC returns 61, second call returns 0, none of
+the existing user's rows visible, user deleted and the rows cascaded. The existing
+library stayed at 37 throughout.
+
+**Glutes exists as a muscle group** with 7 movements, and is checked as a secondary group.
+The checkers now take `availableGroups` so a gap the user has no movement for is not
+reported as a planning failure.
 
 ## Open design questions, analysed
 

@@ -127,6 +127,7 @@ export default async function ReviewPage() {
   const principleFindings = checkActualAgainstPrinciples({
     performed,
     weeks: REVIEW_WEEKS,
+    availableGroups: [...new Set(exercises.map((e) => e.muscleGroup))],
   });
 
   const sessions = ((sessRes.data ?? []) as any[]).map((r) => ({

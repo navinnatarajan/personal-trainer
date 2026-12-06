@@ -11,7 +11,10 @@ begin;
 -- Two users, so RLS has something to deny.
 insert into auth.users (id, email) values
   ('11111111-1111-1111-1111-111111111111', 'navin@example.com'),
-  ('22222222-2222-2222-2222-222222222222', 'someone-else@example.com');
+  ('22222222-2222-2222-2222-222222222222', 'someone-else@example.com'),
+  -- A user who has never had anything, for the seed-library test at the end. Created here
+  -- because the probe role cannot write to the auth schema.
+  ('33333333-3333-3333-3333-333333333333', 'new@example.com');
 
 do $$
 declare
@@ -327,6 +330,9 @@ end $$;
 create role rls_probe nologin;
 grant usage on schema public, auth to rls_probe;
 grant select, insert, update, delete on all tables in schema public to rls_probe;
+-- Production grants this to `authenticated`; the probe stands in for that role, and
+-- without it the seed-library assertions below fail on privilege rather than on behaviour.
+grant execute on function seed_exercise_library() to rls_probe;
 
 set local role rls_probe;
 
@@ -373,6 +379,104 @@ begin
     raise exception 'FAIL: owner cannot see any of their own sets';
   end if;
   raise notice 'PASS: RLS allows the owner';
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- The seed library, and the two cases where it must refuse
+-- ---------------------------------------------------------------------------
+--
+-- This is the path that gives a new user any exercises at all, so the negative cases
+-- matter as much as the positive one: seeding a user who already has a library would
+-- silently add movements the coach may then program, and seeding without a session would
+-- mean the user_id came from somewhere other than the caller.
+
+-- Navin already has exercises inserted above, so the function must decline.
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', true);
+
+do $$
+declare
+  before_n integer;
+  got      integer;
+  after_n  integer;
+begin
+  select count(*) into before_n from exercises where user_id = auth.uid();
+  if before_n = 0 then
+    raise exception 'FAIL: test setup — expected this user to already own exercises';
+  end if;
+
+  got := seed_exercise_library();
+  select count(*) into after_n from exercises where user_id = auth.uid();
+
+  if got <> 0 then
+    raise exception 'FAIL: seeded a user who already had a library (returned %)', got;
+  end if;
+  if after_n <> before_n then
+    raise exception 'FAIL: library changed from % to % on a declined seed', before_n, after_n;
+  end if;
+  raise notice 'PASS: seed declines a user who already has exercises';
+end $$;
+
+-- A genuinely new user gets the whole library, with equipment carried across.
+select set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', true);
+
+do $$
+declare
+  got        integer;
+  lib_n      integer;
+  no_equip   integer;
+  groups_n   integer;
+  compounds  integer;
+begin
+  select count(*) into lib_n from exercise_library;
+  if lib_n = 0 then
+    raise exception 'FAIL: the global library is empty, so this proves nothing';
+  end if;
+
+  got := seed_exercise_library();
+  if got <> lib_n then
+    raise exception 'FAIL: seeded % rows from a library of %', got, lib_n;
+  end if;
+
+  -- Equipment is the point of the seed: it is what makes the gate in assemble.ts real.
+  -- Only bodyweight movements may be left null.
+  select count(*) into no_equip
+  from exercises where user_id = auth.uid() and equipment is null and unit <> 'BW';
+  if no_equip > 0 then
+    raise exception 'FAIL: % seeded non-bodyweight rows have no equipment', no_equip;
+  end if;
+
+  -- Every muscle group the principles check must exist, Glutes included.
+  select count(distinct muscle_group) into groups_n
+  from exercises where user_id = auth.uid()
+    and muscle_group in ('Chest','Back','Legs','Glutes','Shoulders','Biceps','Triceps','Core');
+  if groups_n <> 8 then
+    raise exception 'FAIL: seeded library covers only % of the 8 expected groups', groups_n;
+  end if;
+
+  -- A dumbbells-only gym must still get a compound for every primary group, or the plan
+  -- cannot be built at all for that user.
+  select count(distinct muscle_group) into compounds
+  from exercises
+  where user_id = auth.uid() and equipment = 'dumbbells' and movement_type = 'compound'
+    and muscle_group in ('Chest','Back','Legs','Glutes','Shoulders');
+  if compounds <> 5 then
+    raise exception
+      'FAIL: dumbbells-only covers compounds for only % of 5 primary groups', compounds;
+  end if;
+
+  raise notice 'PASS: seed gives a new user the full library, with equipment';
+end $$;
+
+-- Running it twice must not duplicate: the second call sees a library and declines.
+do $$
+declare
+  got integer;
+begin
+  got := seed_exercise_library();
+  if got <> 0 then
+    raise exception 'FAIL: second seed did not decline (returned %)', got;
+  end if;
+  raise notice 'PASS: seed is idempotent';
 end $$;
 
 reset role;

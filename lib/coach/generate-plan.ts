@@ -421,6 +421,9 @@ export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {
       .filter((x) => !/rest/i.test(x.session_name))
       .map((x) => x.time_budget_min),
     unusedBudgets: budgets,
+    // Only the groups their library can actually train, so a gap they have no movement
+    // for is not reported as a planning failure.
+    availableGroups: [...new Set(ctx.programmable.map((e) => e.muscleGroup))],
   })) {
     warnings.push(`[${f.principle}] ${f.message}`);
   }
@@ -460,7 +463,9 @@ export function buildFallbackPlan(
   const pattern = (muscleGroup: string): "push" | "pull" | "legs" | "other" => {
     if (muscleGroup === "Back") return "pull";
     if (muscleGroup === "Chest" || muscleGroup === "Shoulders") return "push";
-    if (muscleGroup === "Legs") return "legs";
+    // Glutes rides with legs. Without this it fell through to "other" and the fallback
+    // could never place a glute movement in any session.
+    if (muscleGroup === "Legs" || muscleGroup === "Glutes") return "legs";
     return "other";
   };
 
@@ -477,7 +482,7 @@ export function buildFallbackPlan(
       const g = e.muscleGroup;
       if (p === "push") return g === "Chest" || g === "Shoulders" || g === "Triceps";
       if (p === "pull") return g === "Back" || g === "Biceps" || g === "Shoulders";
-      return g === "Legs";
+      return g === "Legs" || g === "Glutes";
     });
 
   const coreWork = ctx.programmable.filter((e) => e.movementType === "core");
