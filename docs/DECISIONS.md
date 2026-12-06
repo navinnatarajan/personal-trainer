@@ -937,3 +937,80 @@ because the detail panel shows one column at a time.
 
 This needed the tsconfig `@/` path alias mirrored into both vitest configs; without it a
 component importing `@/lib/...` cannot be loaded in a test at all.
+
+## Review is outcomes first, then behaviours
+
+**2026-12-06** — Reordered on the user's framing, which is better than the inputs/outcomes
+split it replaces. Outcomes are strength and composition: what the work did. Behaviours are
+consistency in the gym and outside it, which are the only things that move an outcome.
+Outcomes lead because they are what someone opens the page to find out; behaviours follow
+as the answer to why.
+
+Order is now: strength, composition (weight beside body fat), consistency, nutrition.
+
+Two things the reorder broke and the move exposed, both worth recording because they are
+the general hazard of reordering a page:
+
+- Copy that said *"the three inputs above are the only things that move this"* was sitting
+  in a section that is now **above** those inputs. Prose that refers to layout position
+  dies the first time the layout changes; it now says "the behaviours below".
+- The section verdicts were keyed `"01"`–`"04"`. A comment right above them claimed they
+  were keyed rather than ordered precisely so a reorder could not re-pair them — and a
+  number *is* a position. They are keyed by name now: strength, composition, consistency,
+  nutrition.
+
+## Frequency is a bar against target, not eight sentences
+
+**2026-12-06** — "Against your principles" printed up to eight findings of the form "Chest
+averaged 1.3 sessions a week against a target of 2". Two problems, both raised by the
+user. It was a wall of near-identical sentences, and calling them *your* principles was
+wrong — the targets are the app's, the same for everybody, and the possessive implied the
+user had set them.
+
+`groupFrequency` returns the same counts as numbers, built from the same tier lists and the
+same `countByGroup` as the written checker, so a bar and a finding can never disagree about
+the same week. The screen draws one row per group with the target as a tick on the track.
+
+The tick sits at 70% of the track rather than at the end, so exceeding the target is
+visible. A bar that filled at target could never show three sessions a week, which is a
+real and good thing to be able to see.
+
+The neglect callouts ("Core has never been logged") moved inside the verdict. They are
+recommendations about what to do next, which is the verdict's job — printed separately they
+made the strength section three stacks of prose in a row.
+
+## The navigation lag was a missing loading boundary
+
+**2026-12-06** — Reported as "there is a lag when I click on the tab for the screen to
+change". Measured rather than guessed, from this machine against the live project:
+
+| | |
+|---|---|
+| Round-trip floor, one trivial query | 72 ms |
+| `assembleCoachContext` (9 queries, parallel) | 158–275 ms |
+| `/review` total database time | 283 ms |
+| of which `planned_exercises`, awaited **after** everything else | 46 ms |
+
+So the work is real but not slow. **The cause of it feeling frozen is that no route had a
+`loading.tsx`.** Without a loading boundary App Router navigation blocks on the server
+render: the tap registers, the old screen stays, and nothing moves until the queries
+finish. Every route now has one, rendering a skeleton of the right shape plus the tab bar —
+so the tab you pressed is highlighted immediately and the tap feels answered.
+
+Also fixed: the `planned_exercises` query on `/review` was awaited after the parallel
+batch had resolved, adding a full round trip for a query that depends on nothing the others
+return. Folded into the batch.
+
+Still open, and the real remaining win: `/review` calls `assembleCoachContext` — nine
+queries assembling the full coaching context — and uses four things from it
+(`exerciseSessions`, `progression`, `observed.medianSessionMin`, `windowWeeks`). A narrower
+query set would cut the page's database time by roughly half. Deliberately not done
+tonight: it is a refactor of the module every other screen depends on, and the loading
+boundary already removes the symptom.
+
+## The active tab needed more than a colour
+
+**2026-12-06** — Reported as hard to see which tab is selected. It was muted grey against
+sage text, which is a small difference to spot at a glance on a dark background. The active
+tab is now a filled pill with a short rule above the label, so shape and fill carry it as
+well as hue.

@@ -18,6 +18,10 @@ import Link from "next/link";
  *
  * The label also goes from 10px to 11px with a touch less tracking: at 10px uppercase the
  * words were doing the work of icons without being as quick to read.
+ *
+ * The active tab is a filled pill with a top rule, not just sage text. Colour alone was
+ * doing all the work of saying where you are, and on a dark background a muted-to-sage
+ * shift is a small difference to spot at a glance — especially mid-session.
  */
 export function TabBar({ active }: { active: "lift" | "plan" | "review" | "profile" }) {
   const tabs = [
@@ -40,10 +44,15 @@ export function TabBar({ active }: { active: "lift" | "plan" | "review" | "profi
           key={t.id}
           href={t.href}
           aria-current={active === t.id ? "page" : undefined}
-          className={`flex min-h-[56px] items-center justify-center rounded-[12px] text-center font-sans text-[11px] font-bold uppercase tracking-[0.08em] transition-colors active:bg-card ${
-            active === t.id ? "text-sage" : "text-muted"
+          className={`relative flex min-h-[56px] items-center justify-center rounded-[12px] text-center font-sans text-[11px] font-bold uppercase tracking-[0.08em] transition-colors ${
+            active === t.id
+              ? "bg-surface-2 text-sage"
+              : "text-muted active:bg-card"
           }`}
         >
+          {active === t.id && (
+            <span className="absolute left-1/2 top-0 h-[2.5px] w-7 -translate-x-1/2 rounded-full bg-sage" />
+          )}
           {t.label}
         </Link>
       ))}

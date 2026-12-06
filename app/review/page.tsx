@@ -7,7 +7,7 @@ import {
   summariseMuscleGroups,
 } from "@/lib/coach/muscle-balance";
 import { deriveConsistency, performedSessionGroups } from "@/lib/lift/review";
-import { checkActualAgainstPrinciples } from "@/lib/coach/principles";
+import { groupFrequency } from "@/lib/coach/principles";
 import { bmrKcal, calorieTarget, proteinTargetG } from "@/lib/nutrition/buckets";
 import { ReviewScreen } from "@/components/review-screen";
 import { TabBar } from "@/components/tab-bar";
@@ -40,7 +40,8 @@ export default async function ReviewPage() {
 
   const today = todayInTimezone(profile.timezone ?? "UTC");
 
-  const [ctx, exRes, sessRes, plannedRes, bodyRes, nutritionRes] = await Promise.all([
+  const [ctx, exRes, sessRes, plannedRes, bodyRes, nutritionRes, plannedExRes] =
+    await Promise.all([
     assembleCoachContext(supabase, { userId: user.id, currentWeek: 1 }),
     supabase.from("exercises").select("id, name, muscle_group, preference").eq("user_id", user.id),
     supabase
@@ -61,6 +62,10 @@ export default async function ReviewPage() {
       .eq("user_id", user.id)
       .order("date", { ascending: false })
       .limit(28),
+    supabase
+      .from("planned_exercises")
+      .select("exercises(muscle_group)")
+      .eq("user_id", user.id),
   ]);
 
   // Thrown, not ignored. A dashboard that silently loses a query shows an empty week as a
@@ -71,6 +76,7 @@ export default async function ReviewPage() {
     ["your plans", plannedRes],
     ["your body metrics", bodyRes],
     ["your protein and calorie log", nutritionRes],
+    ["your prescriptions", plannedExRes],
   ] as const) {
     if (res.error) {
       throw new Error(`Could not load ${what}: ${res.error.message}. Reload and try again.`);
@@ -95,15 +101,21 @@ export default async function ReviewPage() {
 
   // Prescription counts per group, so "planned and never done" is distinguishable from
   // "never planned" — the fix for each is the opposite.
-  const { data: plannedEx } = await supabase
-    .from("planned_exercises")
-    .select("exercises(muscle_group)")
-    .eq("user_id", user.id);
+  //
+  // Fetched in the batch above rather than here. It used to be awaited after everything
+  // else had resolved, which added a whole round trip — measured at 46 ms — to every load
+  // of this page for no reason: it depends on nothing the other queries return.
+  // PostgREST types a to-one embed as an array; accept either shape rather than asserting
+  // one, because getting it wrong here fails silently as "nothing was ever prescribed".
   const prescribed: Record<string, number> = {};
-  for (const p of ((plannedEx ?? []) as any[])) {
-    const g = p.exercises?.muscle_group;
+  for (const row of (plannedExRes.data ?? []) as Array<{
+    exercises: { muscle_group: string } | Array<{ muscle_group: string }> | null;
+  }>) {
+    const e = Array.isArray(row.exercises) ? row.exercises[0] : row.exercises;
+    const g = e?.muscle_group;
     if (g) prescribed[g] = (prescribed[g] ?? 0) + 1;
   }
+
   const neglected = findNeglectedMuscleGroups(groups, prescribed, 4);
 
   // The principles, checked against what was actually performed rather than what was
@@ -124,7 +136,9 @@ export default async function ReviewPage() {
     groupById,
     since: windowStartIso,
   });
-  const principleFindings = checkActualAgainstPrinciples({
+  // Numbers rather than sentences: the screen draws these against target. Same inputs the
+  // written findings use, so a bar and a finding cannot disagree about the same week.
+  const frequency = groupFrequency({
     performed,
     weeks: REVIEW_WEEKS,
     availableGroups: [...new Set(exercises.map((e) => e.muscleGroup))],
@@ -207,9 +221,10 @@ export default async function ReviewPage() {
 
   const notes: Array<{ section: string; q: string; verdict: string; detail: string }> = [
     {
-      // Keyed to the section each one closes. They used to stack at the top of the page;
-      // the answer now lands under the thing it is answering.
-      section: "01",
+      // Keyed by name, not position: the sections were reordered into outcomes and
+      // behaviours after these were written, and numbered keys would have silently paired
+      // each answer with the wrong section.
+      section: "strength",
       q: "Am I getting stronger?",
       verdict: earned.length
         ? `Yes, on ${earned.length} ${earned.length === 1 ? "lift" : "lifts"}.`
@@ -229,8 +244,8 @@ export default async function ReviewPage() {
         .join(" "),
     },
     {
-      section: "02",
-      q: "Am I consistent?",
+      section: "consistency",
+      q: "Am I consistent in the gym?",
       verdict:
         consistency.thisWeek >= consistency.lifetimeRate
           ? `Holding — ${consistency.thisWeek} this week against a ${consistency.lifetimeRate.toFixed(1)} average.`
@@ -248,7 +263,7 @@ export default async function ReviewPage() {
         .join(" "),
     },
     {
-      section: "04",
+      section: "composition",
       q: "Is it showing up in the mirror?",
       verdict:
         weightDelta === null
@@ -256,28 +271,29 @@ export default async function ReviewPage() {
           : Math.abs(weightDelta) < 1
             ? "No — weight has not moved."
             : `${weightDelta > 0 ? "Up" : "Down"} ${Math.abs(weightDelta).toFixed(1)} lb.`,
+      // Carries what the two half-width cards no longer have room to explain. Protein and
+      // calories moved out of here: they are a behaviour, and they have their own section
+      // below now rather than being a trailing sentence under an outcome.
       detail: [
         weights.length
           ? `${weights[weights.length - 1].lbs.toFixed(1)} lb now, ${weights[0].lbs.toFixed(
               1,
             )} on ${weights[0].date}.`
+          : "No weight readings yet — one tap a day on Lift starts this.",
+        weightDelta !== null && Math.abs(weightDelta) < 1
+          ? "Flat against a fat-loss goal means intake is sitting at maintenance, and the behaviours below are the only things that move it."
           : null,
         bodyFat.length < 2
-          ? "Body fat has one reading or none, so weight is the only outcome measure available."
+          ? "Body fat has one reading or none. It is the more useful of the two for a recomposition — weight can sit still while this moves — but it needs a repeatable method before the number means anything."
           : null,
-        nutritionDays === 0
-          ? "Protein and calories: nothing logged yet."
-          : `Protein logged on ${proteinDays} of the last ${nutritionDays} days with any entry` +
-            `${proteinGood ? `, hit or solid on ${proteinGood} of them` : ""}.`,
       ]
         .filter(Boolean)
         .join(" "),
     },
     {
-      // Section 03 had no verdict because there was nothing logged to answer with. There
-      // is now, so it gets the same treatment as the rest rather than being the one
-      // section that ends without an answer.
-      section: "03",
+      // The nutrition section had no verdict because there was nothing logged to answer
+      // with. There is now, so it gets the same treatment as the rest.
+      section: "nutrition",
       q: "Am I eating for it?",
       verdict:
         nutritionDays === 0
@@ -303,7 +319,7 @@ export default async function ReviewPage() {
           notes={notes}
           groups={groups}
           neglected={neglected}
-          principleFindings={principleFindings}
+          frequency={frequency}
           consistency={consistency}
           medianSessionMin={ctx.observed.medianSessionMin}
           overBudget={overBudget}

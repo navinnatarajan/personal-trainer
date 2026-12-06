@@ -315,6 +315,65 @@ export function checkPlanAgainstPrinciples(input: PlanCheckInput): Finding[] {
 }
 
 /** Every finding the performed week produces. */
+/** One muscle group's weekly frequency against the target the principles set. */
+export interface GroupFrequency {
+  group: string;
+  /** Sessions a week, averaged over the window. */
+  perWeek: number;
+  /** 2 for a primary group, 1 for a secondary one. */
+  target: number;
+  tier: "primary" | "secondary";
+  met: boolean;
+}
+
+export const PRIMARY_TARGET = 2;
+export const SECONDARY_TARGET = 1;
+
+/**
+ * The same counts `checkActual` turns into sentences, returned as numbers.
+ *
+ * Exists so the Review screen can draw frequency against target instead of printing
+ * "Chest averaged 1.3 sessions a week against a target of 2" eight times. Built from the
+ * same tier lists and the same `countByGroup` as the checker, so a bar and a finding can
+ * never disagree about the same week.
+ *
+ * Ordered primary groups first, then secondary, each by how far short they fall — the
+ * group needing attention is at the top of its tier rather than wherever the alphabet put
+ * it.
+ */
+export function groupFrequency(input: ActualCheckInput): GroupFrequency[] {
+  const { performed, weeks, availableGroups } = input;
+  const counts = countByGroup(performed);
+  const span = Math.max(1, weeks);
+
+  const rows: GroupFrequency[] = [];
+  for (const [tier, list, target] of [
+    ["primary", trainable(PRIMARY_GROUPS, availableGroups), PRIMARY_TARGET],
+    ["secondary", trainable(SECONDARY_GROUPS, availableGroups), SECONDARY_TARGET],
+  ] as const) {
+    for (const group of list) {
+      const perWeek = (counts.get(group) ?? 0) / span;
+      rows.push({
+        group,
+        // One decimal: the underlying figure is a mean over weeks, and more precision
+        // would imply a measurement nobody made.
+        perWeek: Math.round(perWeek * 10) / 10,
+        target,
+        tier,
+        met: perWeek >= target,
+      });
+    }
+  }
+
+  const tierRank = (t: string) => (t === "primary" ? 0 : 1);
+  return rows.sort(
+    (a, b) =>
+      tierRank(a.tier) - tierRank(b.tier) ||
+      a.perWeek / a.target - b.perWeek / b.target ||
+      a.group.localeCompare(b.group),
+  );
+}
+
 export function checkActualAgainstPrinciples(input: ActualCheckInput): Finding[] {
   return PRINCIPLES.flatMap((p) => p.checkActual?.(input) ?? []);
 }

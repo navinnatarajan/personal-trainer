@@ -4,13 +4,19 @@ import { useState } from "react";
 
 import { chartBounds, plotPoints, type Consistency } from "@/lib/lift/review";
 import type { MuscleGroupSummary } from "@/lib/coach/muscle-balance";
+import {
+  PRIMARY_TARGET,
+  SECONDARY_TARGET,
+  type GroupFrequency,
+} from "@/lib/coach/principles";
 
 /**
- * Review — three inputs you control, and the outcomes they produce.
+ * Review — outcomes first, then the behaviours that produce them.
  *
- * The framing came from review and is better than the three questions it replaced: it
- * separates what can be acted on from what can only be watched, and it puts protein and
- * calories where they belong. They are behaviour outside the gym, an input, not a result.
+ * Outcomes are strength and composition: what the work actually did. Behaviours are
+ * consistency in the gym and outside it, which are the only things that move an outcome.
+ * Outcomes lead because they are what the user came to find out; behaviours follow as the
+ * answer to why, which is also the order the sections are read in.
  */
 
 const COLUMNS = [
@@ -19,22 +25,120 @@ const COLUMNS = [
   { title: "Legs + Core", groups: ["Legs", "Core"] },
 ];
 
-/** The generated answer for one section, shown at its foot. */
+/**
+ * The generated answer for one section, shown at its foot.
+ *
+ * `recommendations` are folded in here rather than standing as their own block above.
+ * "Core has never been logged" is a recommendation about what to do next, which is the
+ * same job as the verdict — printed separately it made the strength section three stacks
+ * of prose in a row.
+ */
 function Verdict({
   note,
+  recommendations = [],
 }: {
   note: { q: string; verdict: string; detail: string } | undefined;
+  recommendations?: string[];
 }) {
-  if (!note) return null;
+  if (!note && recommendations.length === 0) return null;
   return (
     <div className="mt-2 flex flex-col gap-0.5 rounded-[12px] border border-line border-l-2 border-l-sage bg-card px-3 py-2.5">
-      <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-steel">
-        {note.q}
-      </span>
-      <span className="text-[14px] font-semibold leading-snug text-bone">{note.verdict}</span>
-      {note.detail && (
-        <span className="text-[12.5px] leading-relaxed text-muted">{note.detail}</span>
+      {note && (
+        <>
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-steel">
+            {note.q}
+          </span>
+          <span className="text-[14px] font-semibold leading-snug text-bone">
+            {note.verdict}
+          </span>
+          {note.detail && (
+            <span className="text-[12.5px] leading-relaxed text-muted">{note.detail}</span>
+          )}
+        </>
       )}
+      {recommendations.map((r) => (
+        <span
+          key={r}
+          className="mt-1.5 border-l-2 border-clay pl-2 text-[12.5px] leading-snug text-bone"
+        >
+          {r}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Weekly frequency against target, one row per muscle group.
+ *
+ * Replaces eight sentences of the form "Chest averaged 1.3 sessions a week against a
+ * target of 2". The bar says the same thing at a glance, and it is the same numbers —
+ * `groupFrequency` and the written findings are built from one source.
+ *
+ * Deliberately not headed "your principles": the targets are the app's, the same for
+ * everybody, and calling them the user's implied they had set them.
+ */
+function FrequencyBars({ rows }: { rows: GroupFrequency[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <div className="mt-1.5 rounded-[16px] border border-line bg-card p-3.5">
+      <div className="flex items-baseline justify-between">
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-steel">
+          Sessions a week, against target
+        </span>
+        <span className="font-mono text-[9.5px] text-steel">
+          {rows.filter((r) => r.met).length}/{rows.length} on target
+        </span>
+      </div>
+
+      <div className="mt-2.5 flex flex-col gap-1.5">
+        {rows.map((r) => {
+          // Scaled so the target tick sits at 70% of the track: a bar that hit the end of
+          // its track at target could never show exceeding it, and training a group three
+          // times a week is a real and good thing to be able to see.
+          const full = (r.target / 0.7) || 1;
+          const pct = Math.min(100, (r.perWeek / full) * 100);
+          const tone = r.met
+            ? "bg-moss"
+            : r.perWeek === 0
+              ? "bg-alert"
+              : "bg-clay";
+          return (
+            <div key={r.group} className="grid grid-cols-[66px_1fr_30px] items-center gap-2">
+              <span
+                className={`truncate text-[11.5px] leading-tight ${
+                  r.tier === "primary" ? "font-semibold text-bone" : "text-muted"
+                }`}
+              >
+                {r.group}
+              </span>
+              <span className="relative block h-[7px] rounded-full bg-surface-2">
+                <span
+                  className={`absolute left-0 top-0 h-full rounded-full ${tone}`}
+                  style={{ width: `${pct}%` }}
+                />
+                {/* The target, as a tick on the track rather than a number in a sentence. */}
+                <span
+                  className="absolute top-[-2px] h-[11px] w-[1.5px] bg-bone/70"
+                  style={{ left: "70%" }}
+                />
+              </span>
+              <span
+                className={`text-right font-mono text-[10.5px] tabular-nums ${
+                  r.met ? "text-moss" : "text-steel"
+                }`}
+              >
+                {r.perWeek}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="mt-2 font-mono text-[9.5px] leading-snug text-steel">
+        Tick is the target: {PRIMARY_TARGET}× a week for the big groups,{" "}
+        {SECONDARY_TARGET}× for arms, core and glutes.
+      </p>
     </div>
   );
 }
@@ -140,7 +244,7 @@ export function ReviewScreen({
   notes,
   groups,
   neglected,
-  principleFindings,
+  frequency,
   consistency,
   medianSessionMin,
   overBudget,
@@ -152,13 +256,15 @@ export function ReviewScreen({
   /**
    * One generated answer per section, keyed by the section it closes.
    *
-   * Keyed rather than ordered: these used to be a positional stack at the top, and pairing
-   * them to sections by index would break the first time a section was added or reordered.
+   * Keyed by name, not by number. They were keyed "01".."04" first, which defeated the
+   * point the moment the sections were reordered into outcomes and behaviours — the
+   * numbers are a position in the layout, and the pairing is about meaning.
    */
   notes: Array<{ section: string; q: string; verdict: string; detail: string }>;
   groups: MuscleGroupSummary[];
   neglected: string[];
-  principleFindings: Array<{ principle: string; severity: string; message: string }>;
+  /** Weekly frequency per muscle group, drawn as bars against target. */
+  frequency: GroupFrequency[];
   consistency: Consistency;
   medianSessionMin: number | null;
   overBudget: number;
@@ -183,6 +289,7 @@ export function ReviewScreen({
 
   const maxWeek = Math.max(1, ...consistency.weeks.map((w) => w.logged + w.attendance));
   const wBounds = chartBounds(weights.map((w) => w.lbs), 6);
+  const fBounds = chartBounds(bodyFat.map((b) => b.pct), 2);
 
   return (
     <div className="flex flex-col gap-4">
@@ -205,7 +312,7 @@ export function ReviewScreen({
         it stops the top of the screen being three paragraphs before any data.
       */}
 
-      <Band>Inputs — what you control</Band>
+      <Band>Outcomes — what the work produced</Band>
 
       <Section n="01" title="Am I getting stronger — everywhere?">
         {/*
@@ -342,41 +449,129 @@ export function ReviewScreen({
             })}
         </div>
 
-        {neglected.map((l) => (
-          <p
-            key={l}
-            className="mt-2 border-l-2 border-alert pl-2.5 text-[12.5px] leading-snug text-bone"
-          >
-            {l}
-          </p>
-        ))}
+        <FrequencyBars rows={frequency} />
 
-        {/*
-          The same principles the plan is designed against, now checked against what was
-          actually performed. That symmetry is the point: a principle that only shapes
-          plans is a slogan, and one that only judges the past cannot be acted on.
-        */}
-        {principleFindings.length > 0 && (
-          <div className="mt-3 rounded-[16px] border border-line bg-card p-3.5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-steel">
-              Against your principles
-            </p>
-            {principleFindings.map((f) => (
-              <p
-                key={f.principle + f.message}
-                className={`mt-2 border-l-2 pl-2.5 text-[12.5px] leading-snug text-bone ${
-                  f.severity === "caution" ? "border-alert" : "border-steel"
-                }`}
-              >
-                {f.message}
-              </p>
-            ))}
-          </div>
-        )}
-        <Verdict note={noteFor("01")} />
+        {/* The neglect callouts are recommendations, so they sit inside the verdict
+            rather than above it as a third stack of prose. */}
+        <Verdict note={noteFor("strength")} recommendations={neglected} />
       </Section>
 
-      <Section n="02" title="Am I being consistent?">
+
+      <Section n="02" title="Am I building the right composition?">
+        {/*
+          Side by side, because they are two readings of the same question and reading
+          them together is the point: weight can sit still while body fat moves, and a
+          stacked layout made that comparison a scroll instead of a glance.
+
+          The long explanations that used to sit under each card have moved into the
+          verdict at the foot of the section. At half width there is room for a number, a
+          trend and one short line, and crowding prose in beside a chart would undo the
+          reason for putting them next to each other.
+        */}
+        <div className="grid grid-cols-2 gap-1.5">
+          <div className="rounded-[16px] border border-line bg-card p-2.5">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-steel">
+              Weight
+            </span>
+            <div className="mt-0.5 flex items-baseline gap-1">
+              <span className="font-mono text-[22px] font-semibold tabular-nums leading-none text-bone">
+                {weights.length ? weights[weights.length - 1].lbs.toFixed(1) : "—"}
+              </span>
+              <span className="font-mono text-[9px] text-steel">lb</span>
+            </div>
+
+            {wBounds && weights.length > 1 ? (
+              <svg
+                viewBox="0 0 160 36"
+                preserveAspectRatio="none"
+                className="mt-1.5 block h-[36px] w-full"
+                role="img"
+                aria-label="Weight trend"
+              >
+                <polyline
+                  points={plotPoints(weights.map((w) => w.lbs), wBounds, 160, 36)}
+                  fill="none"
+                  stroke="var(--color-sage)"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            ) : (
+              <div className="mt-1.5 flex h-[36px] items-center font-mono text-[9px] text-steel">
+                {weights.length === 1 ? "one reading" : "no readings"}
+              </div>
+            )}
+
+            <span
+              className={`mt-1 block font-mono text-[10px] font-bold ${
+                weights.length > 1
+                  ? Math.abs(weights[weights.length - 1].lbs - weights[0].lbs) < 1
+                    ? "text-clay"
+                    : "text-bone"
+                  : "text-steel"
+              }`}
+            >
+              {weights.length > 1
+                ? `${weights[weights.length - 1].lbs - weights[0].lbs > 0 ? "+" : ""}${(
+                    weights[weights.length - 1].lbs - weights[0].lbs
+                  ).toFixed(1)} lb / ${consistency.weeksElapsed}wk`
+                : "no trend yet"}
+            </span>
+          </div>
+
+          <div className="rounded-[16px] border border-line bg-card p-2.5">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-steel">
+              Body fat
+            </span>
+            <div className="mt-0.5 flex items-baseline gap-1">
+              <span className="font-mono text-[22px] font-semibold tabular-nums leading-none text-bone">
+                {bodyFat.length ? bodyFat[bodyFat.length - 1].pct.toFixed(1) : "—"}
+              </span>
+              <span className="font-mono text-[9px] text-steel">%</span>
+            </div>
+
+            {fBounds && bodyFat.length > 1 ? (
+              <svg
+                viewBox="0 0 160 36"
+                preserveAspectRatio="none"
+                className="mt-1.5 block h-[36px] w-full"
+                role="img"
+                aria-label="Body fat trend"
+              >
+                <polyline
+                  points={plotPoints(bodyFat.map((b) => b.pct), fBounds, 160, 36)}
+                  fill="none"
+                  stroke="var(--color-mist)"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            ) : (
+              <div className="mt-1.5 flex h-[36px] items-center font-mono text-[9px] text-steel">
+                {bodyFat.length === 1 ? "one reading" : "never measured"}
+              </div>
+            )}
+
+            <span className="mt-1 block font-mono text-[10px] font-bold text-steel">
+              {bodyFat.length > 1
+                ? `${bodyFat[bodyFat.length - 1].pct - bodyFat[0].pct > 0 ? "+" : ""}${(
+                    bodyFat[bodyFat.length - 1].pct - bodyFat[0].pct
+                  ).toFixed(1)} pts`
+                : bodyFat.length === 1
+                  ? bodyFat[0].date.slice(5)
+                  : "no trend yet"}
+            </span>
+          </div>
+        </div>
+
+        <Verdict note={noteFor("composition")} />
+      </Section>
+
+      <Band>Behaviours — what you control</Band>
+
+      <Section n="03" title="Am I consistent in the gym?">
         <div className="rounded-[16px] border border-line bg-card p-3.5">
           <div className="grid grid-cols-3 gap-1.5">
             <Kpi
@@ -458,10 +653,10 @@ export function ReviewScreen({
               })}
           </div>
         </div>
-        <Verdict note={noteFor("02")} />
+        <Verdict note={noteFor("consistency")} />
       </Section>
 
-      <Section n="03" title="Am I eating for it?">
+      <Section n="04" title="Am I consistent outside it?">
         <div className="rounded-[16px] border border-line bg-card p-3.5">
           <div className="flex items-baseline justify-between gap-3">
             <span>
@@ -485,88 +680,9 @@ export function ReviewScreen({
             their targets.
           </p>
         </div>
-        <Verdict note={noteFor("03")} />
+        <Verdict note={noteFor("nutrition")} />
       </Section>
 
-      <Band>Outcomes — what those produce</Band>
-
-      <Section n="04" title="Weight and composition">
-        <div className="rounded-[16px] border border-line bg-card p-3.5">
-          <div className="flex items-baseline justify-between gap-3">
-            <span>
-              <span className="font-mono text-[24px] tabular-nums text-bone">
-                {weights.length ? weights[weights.length - 1].lbs.toFixed(1) : "—"}
-              </span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-steel">
-                {" "}
-                lb
-              </span>
-            </span>
-            <span
-              className={`font-mono text-[10px] uppercase tracking-[0.1em] ${
-                weights.length > 1 &&
-                Math.abs(weights[weights.length - 1].lbs - weights[0].lbs) < 1
-                  ? "text-clay"
-                  : "text-bone"
-              }`}
-            >
-              {weights.length > 1
-                ? `${
-                    weights[weights.length - 1].lbs - weights[0].lbs > 0 ? "+" : ""
-                  }${(weights[weights.length - 1].lbs - weights[0].lbs).toFixed(1)} lb in ${
-                    consistency.weeksElapsed
-                  } weeks`
-                : "no trend yet"}
-            </span>
-          </div>
-
-          {wBounds && weights.length > 1 && (
-            <svg viewBox="0 0 380 64" className="mt-2 block h-auto w-full" role="img" aria-label="Weight trend">
-              <polyline
-                points={plotPoints(weights.map((w) => w.lbs), wBounds, 380, 64)}
-                fill="none"
-                stroke="var(--color-sage)"
-                strokeWidth="2"
-                strokeLinejoin="round"
-              />
-            </svg>
-          )}
-          <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
-            {weights.length} readings.{" "}
-            {weights.length > 1 &&
-            Math.abs(weights[weights.length - 1].lbs - weights[0].lbs) < 1
-              ? "Flat against a fat-loss goal means intake is at maintenance — which is the point of putting this under outcomes: the three inputs above are the only things that move it."
-              : "The three inputs above are the only things that move this."}
-          </p>
-        </div>
-
-        <div className="mt-1.5 rounded-[16px] border border-line bg-card p-3.5">
-          <div className="flex items-baseline justify-between gap-3">
-            <span>
-              <span className="font-mono text-[24px] tabular-nums text-bone">
-                {bodyFat.length ? bodyFat[bodyFat.length - 1].pct.toFixed(1) : "—"}
-              </span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-steel">
-                {" "}
-                % body fat
-              </span>
-            </span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-steel">
-              {bodyFat.length === 0
-                ? "never measured"
-                : bodyFat.length === 1
-                  ? `one reading, ${bodyFat[0].date}`
-                  : `${bodyFat.length} readings`}
-            </span>
-          </div>
-          <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
-            {bodyFat.length < 2
-              ? "One reading cannot carry a trend, so there is no line here. This is the more useful outcome than weight for a recomposition — weight can sit still while this moves — and it needs a repeatable method before the number means anything."
-              : "Trend shown once there are enough readings taken the same way."}
-          </p>
-        </div>
-        <Verdict note={noteFor("04")} />
-      </Section>
     </div>
   );
 }

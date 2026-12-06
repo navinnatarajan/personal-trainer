@@ -7,7 +7,7 @@ Everything below is committed and pushed; nothing is half-built.
 | | |
 |---|---|
 | Migrations | 23, all applied live |
-| Tests | 310 unit + a live-render integration test; `tsc` and `eslint` clean |
+| Tests | 315 unit + 18 live-render assertions; `tsc` and `eslint` clean |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
@@ -90,6 +90,17 @@ Proven end to end against the live database with a throwaway user, which is the 
 a new person takes: 0 exercises, sign in, RPC returns 61, second call returns 0, none of
 the existing user's rows visible, user deleted and the rows cascaded. The existing
 library stayed at 37 throughout.
+
+**Review is outcomes then behaviours.** Strength and composition first, consistency and
+nutrition after. Weight sits beside body fat. Frequency against target is a bar per muscle
+group with the target as a tick, replacing eight near-identical sentences — and it is no
+longer called "your principles", because the targets are the app's.
+
+**The tab lag was a missing `loading.tsx`.** Measured: `/review` spends 283 ms in the
+database, which is not slow — but with no loading boundary App Router blocks on the server
+render, so a tap looked like nothing happening. Every route has a skeleton now. The
+remaining win is `/review` calling `assembleCoachContext` for four of the nine queries it
+runs; see DECISIONS.
 
 **Review's strength cards are visual.** Each names its lift, shows the change since the
 first logged session, and charts every top set with the all-time best as a dashed line.

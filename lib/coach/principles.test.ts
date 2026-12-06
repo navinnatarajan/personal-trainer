@@ -3,6 +3,7 @@ import {
   PRINCIPLES,
   checkActualAgainstPrinciples,
   checkPlanAgainstPrinciples,
+  groupFrequency,
   renderPrinciples,
   type SessionGroups,
 } from "./principles";
@@ -248,5 +249,65 @@ describe("renderPrinciples", () => {
   it("quotes capacity figures computed rather than written", () => {
     expect(renderPrinciples()).toContain("36 sets for three short sessions");
     expect(renderPrinciples()).toContain("60 for four with a long weekend");
+  });
+});
+
+describe("groupFrequency", () => {
+  const twoWeeks = [
+    s("2026-12-01", 2, ["Chest", "Back", "Biceps"]),
+    s("2026-12-03", 4, ["Chest", "Legs"]),
+    s("2026-12-08", 2, ["Chest", "Back"]),
+    s("2026-12-10", 4, ["Chest", "Legs", "Shoulders"]),
+  ];
+
+  it("reports sessions a week against the tier's target", () => {
+    const rows = groupFrequency({ performed: twoWeeks, weeks: 2 });
+    const by = new Map(rows.map((r) => [r.group, r]));
+    expect(by.get("Chest")).toMatchObject({ perWeek: 2, target: 2, tier: "primary", met: true });
+    expect(by.get("Back")).toMatchObject({ perWeek: 1, target: 2, met: false });
+    expect(by.get("Shoulders")).toMatchObject({ perWeek: 0.5, target: 2, met: false });
+    expect(by.get("Biceps")).toMatchObject({ perWeek: 0.5, target: 1, tier: "secondary" });
+  });
+
+  it("puts primary groups first, worst-served at the top of each tier", () => {
+    const rows = groupFrequency({ performed: twoWeeks, weeks: 2 });
+    const tiers = rows.map((r) => r.tier);
+    expect(tiers.indexOf("secondary")).toBe(tiers.lastIndexOf("primary") + 1);
+
+    const primary = rows.filter((r) => r.tier === "primary");
+    const ratios = primary.map((r) => r.perWeek / r.target);
+    expect(ratios).toEqual([...ratios].sort((a, b) => a - b));
+  });
+
+  // The numbers behind a bar and the sentence in a finding come from one source, so they
+  // cannot disagree about the same week — which is the reason this function exists.
+  it("agrees with the finding checkActual produces for the same input", () => {
+    const input = { performed: twoWeeks, weeks: 2 };
+    const rows = groupFrequency(input);
+    const findings = checkActualAgainstPrinciples(input)
+      .filter((f) => f.principle === "group-frequency")
+      .map((f) => f.message)
+      .join(" ");
+
+    for (const r of rows.filter((x) => x.tier === "primary" && !x.met)) {
+      expect(findings, r.group).toContain(r.group);
+    }
+    for (const r of rows.filter((x) => x.tier === "primary" && x.met)) {
+      expect(findings).not.toContain(`${r.group} averaged`);
+    }
+  });
+
+  it("omits groups the user cannot train", () => {
+    const rows = groupFrequency({
+      performed: twoWeeks,
+      weeks: 2,
+      availableGroups: ["Chest", "Back"],
+    });
+    expect(rows.map((r) => r.group)).toEqual(["Back", "Chest"]);
+  });
+
+  it("never divides by zero weeks", () => {
+    const rows = groupFrequency({ performed: twoWeeks, weeks: 0 });
+    expect(rows.every((r) => Number.isFinite(r.perWeek))).toBe(true);
   });
 });
