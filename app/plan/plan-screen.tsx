@@ -86,6 +86,9 @@ export function PlanScreen({
   // committed week to a check-in: `CheckIn` rendered only when `!status`, so once a plan
   // was active the Plan tab offered nothing but a link back to Lift.
   const [checkingIn, setCheckingIn] = useState(false);
+  // How far the staged generation has got, so the wait shows movement rather than a
+  // number counting upwards with nothing behind it.
+  const [progress, setProgress] = useState<{ step: number; total: number } | null>(null);
   // The stored override wins over the standing preference: it is what the user chose for
   // this particular week, and it is the thing a regenerate must not quietly discard.
   const baseline = initialDays(savedDays ?? standingDays);
@@ -132,28 +135,53 @@ export function PlanScreen({
         return;
       }
 
-      void fetch("/api/plan/generate", { method: "POST" })
-        .then(async (r) => {
-          if (!r.ok) {
-            const body = await r.json().catch(() => ({}));
-            // Only surface it if the row itself did not already record a failure, which it
-            // does for everything that goes wrong inside generation.
-            const latest = await planStatus();
-            if (latest?.status === "generating" || latest === null) {
-              setError(body.error ?? "Generation stopped unexpectedly. Try again.");
-            }
-          }
-          await poll();
-        })
-        .catch(async () => {
-          // A dropped connection says nothing about the server, which is still working.
-          // Polling is the authority.
-          await poll();
-        });
-
+      void runStages();
       await poll();
     });
   }
+
+  /**
+   * Drives the staged generation, one request per stage.
+   *
+   * The host caps a function at 60 seconds and a full generation is 89–108s, so a single
+   * request cannot finish it. Each call does one step and says how far along it is; this
+   * loops until done.
+   *
+   * Bounded by `MAX_STEPS` rather than `while (!done)`: a server that kept answering
+   * "not done" would otherwise spin forever, and the honest failure is better than a tab
+   * quietly hammering an endpoint.
+   */
+  const runStages = useCallback(async () => {
+    const MAX_STEPS = 14;
+    for (let i = 0; i < MAX_STEPS; i++) {
+      let body: { ok?: boolean; done?: boolean; step?: number; total?: number; error?: string };
+      try {
+        const r = await fetch("/api/plan/generate", { method: "POST" });
+        body = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          // The row records its own failures; only speak up if it did not.
+          const latest = await planStatus();
+          if (latest?.status === "generating" || latest === null) {
+            setError(body.error ?? "Generation stopped unexpectedly. Try again.");
+          }
+          await poll();
+          return;
+        }
+      } catch {
+        // A dropped connection says nothing about the server, and the next step resumes
+        // from the row rather than starting over. Polling is the authority.
+        await poll();
+        return;
+      }
+
+      setProgress(
+        body.step && body.total ? { step: body.step, total: body.total } : null,
+      );
+      await poll();
+      if (body.done) return;
+    }
+    setError("Generation did not finish. Reload and try again.");
+  }, [poll]);
 
   function generate() {
     // A check-in: it ends the week you are in and asks for the next one. Never blocked by
@@ -272,7 +300,9 @@ export function PlanScreen({
           />
         )}
 
-        {status?.status === "generating" && <Generating elapsedSec={status.elapsedSec ?? 0} />}
+        {status?.status === "generating" && (
+          <Generating elapsedSec={status.elapsedSec ?? 0} progress={progress} />
+        )}
 
         {status?.status === "failed" && (
           <Failed
@@ -577,20 +607,36 @@ function WeekDays({
   );
 }
 
-function Generating({ elapsedSec }: { elapsedSec: number }) {
-  const pct = Math.min(95, Math.round((elapsedSec / EXPECTED_SEC) * 100));
-  const overdue = elapsedSec > EXPECTED_SEC * 1.6;
+function Generating({
+  elapsedSec,
+  progress,
+}: {
+  elapsedSec: number;
+  /** Real progress from the staged generation, null before the first step returns. */
+  progress: { step: number; total: number } | null;
+}) {
+  /*
+   * Real progress where there is any.
+   *
+   * This used to infer a stage from the clock — "if elapsed < 8s we must be reading the
+   * logs" — which was a guess dressed as information, and it had no way to be right once
+   * the work became a sequence of steps. The server now says which step it finished out of
+   * how many, and that is what the bar shows. The clock stays as the fallback for the
+   * window before the first step answers.
+   */
+  const pct = progress
+    ? Math.round((progress.step / progress.total) * 100)
+    : Math.min(20, Math.round((elapsedSec / EXPECTED_SEC) * 100));
 
-  // Named stages rather than a bare spinner: the work really does proceed in this order,
-  // so the copy is honest about what is happening rather than decorative.
-  const stage =
-    elapsedSec < 8
-      ? "Reading your logs"
-      : elapsedSec < 25
-        ? "Working out what you earned"
-        : elapsedSec < 55
-          ? "Building the sessions"
-          : "Writing the coaching notes";
+  const label = !progress
+    ? "Reading your logs"
+    : progress.step === 1
+      ? "Shaping the week"
+      : progress.step >= progress.total
+        ? "Writing the coaching notes"
+        : `Building session ${progress.step - 1} of ${progress.total - 2}`;
+
+  const overdue = elapsedSec > EXPECTED_SEC * 1.6;
 
   return (
     <div className="flex flex-col gap-4">
@@ -600,20 +646,22 @@ function Generating({ elapsedSec }: { elapsedSec: number }) {
 
       <div className="h-[6px] w-full overflow-hidden rounded-full bg-line">
         <div
-          className="h-full rounded-full bg-sage transition-[width] duration-700 ease-out"
+          className="h-full rounded-full bg-sage transition-[width] duration-500 ease-out"
           style={{ width: `${pct}%` }}
         />
       </div>
 
       <div className="flex items-baseline justify-between">
-        <span className="text-[13px] text-bone">{stage}…</span>
-        <span className="font-mono text-[12px] tabular-nums text-steel">{elapsedSec}s</span>
+        <span className="text-[13px] text-bone">{label}…</span>
+        <span className="font-mono text-[12px] tabular-nums text-steel">
+          {progress ? `${progress.step}/${progress.total}` : `${elapsedSec}s`}
+        </span>
       </div>
 
       <p className="text-[12px] leading-relaxed text-muted">
         {overdue
-          ? "Taking longer than usual. It is still running — leaving this page will not cancel it."
-          : "Safe to close this page. The plan will be here when you come back."}
+          ? "Taking longer than usual. It is still running, and each step is saved as it finishes — leaving this page costs at most one step."
+          : "Built one step at a time, and each step is saved. Closing this page will not lose the ones already done."}
       </p>
     </div>
   );

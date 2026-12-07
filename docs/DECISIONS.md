@@ -1368,3 +1368,83 @@ routinely swapping exercises out of a generated plan, the coach does not underst
 the fix belongs in the context or the prompt, not in making editing faster. So the controls
 stay where they are — available, not promoted — and a future version should count how often
 they are used and treat a rising number as a defect in generation.
+
+## Generation runs in stages, because the host caps a function at 60 seconds
+
+**2026-12-07** — The project is on Vercel Hobby. A function is capped at **60 seconds** and
+no setting raises it, so a single-shot generation — 89–108s measured — could never complete
+there however the handler was written. `maxDuration = 300` was a fix for a plan this project
+is not on.
+
+The work is now a sequence of short calls, one per request, with progress persisted on the
+row. Measured end to end on real data:
+
+| step | stage | time |
+|---|---|---|
+| 1 | shape of the week | 28.8s |
+| — | shape retry (when a check fails) | 35.0s |
+| 2–5 | one session each | 15.6–19.9s |
+| 6 | week note | 9.1s |
+| | **slowest single request** | **35.0s** against a 60s cap |
+| | total wall clock | 141s across 7 requests |
+
+Three things made this work, and the first two are the interesting ones.
+
+**The context moved into a cached system block.** It is byte-identical across every call of
+one generation; an earlier version left it in `messages`, uncached, which cost 8k input
+tokens *per call* and made a single session take 38.3s. Cached, the same session takes
+10.2s.
+
+**Effort dropped to `low` for the session stage.** Not a quality compromise — by then the
+judgement is spent. The shape stage decided the split, the days, the budgets and the muscle
+groups, so a session call is execution against an explicit brief. Measured side by side at
+10.2s against 16.0s, with coaching notes of the same quality; the low-effort notes still
+read *"Two weeks of 8/8/8/8 at 125 bought this"* and still name a substitution.
+
+**Validation moved to the shape.** Group frequency and consecutive-day violations are
+properties of the shape rather than of exercise selection, so they are checked after a
+~20s call and retried there. The previous design validated the finished plan and retried
+the whole thing — a hundred seconds of work discarded to fix a decision made in the first
+thirteen.
+
+### One model call per request, as an invariant
+
+The first attempt put the shape retry in the same handler as the shape, and that request
+took **68.8s** — over the cap, with both calls individually fine. The invariant is what
+keeps every request inside the limit regardless of what a stage decides to do, so the retry
+is its own step.
+
+A consequence worth having: a step that *is* killed is now recoverable. Progress is in the
+row, so the client's next call repeats one step rather than losing the week.
+
+### A progress bar that went backwards
+
+`stepTotal` inferred "did we retry" from whether warnings were present — and a successful
+retry clears them, so the total went 7 → 6 mid-generation and the bar moved backwards. The
+retry is no longer counted as a step: it replaces the shape rather than adding to the week,
+and it reports step 1 twice. A bar that pauses is honest; one that reverses is a bug the
+user can see.
+
+The `Generating` screen also stopped guessing. It used to infer a stage from the clock —
+*"if elapsed < 8s we must be reading the logs"* — which was a guess dressed as information
+and had no way to be right once the work became a sequence. The server now says which step
+finished out of how many.
+
+## A test account, because Google-only cannot be handed to anyone
+
+**2026-12-07** — Asked for: a test user and a link to send.
+
+Google stays the front door and the primary button. A collapsed email-and-password form
+sits under it, because a test account has to be an account somebody can be *given*, and a
+magic link is not a reliable fallback here: Supabase's verify endpoint can return the
+session in a URL **fragment**, and `/auth/callback` runs on the server, where fragments
+never arrive.
+
+Deliberately **no sign-up** — accounts are created by an admin script, which keeps this from
+becoming an open registration surface on a four-person private app. The error message is
+Supabase's own: distinguishing a wrong password from an unknown account would leak which
+addresses exist.
+
+The account is created **un-onboarded and with no exercises**, which is the point: going
+through onboarding is the path being tested, and it is the path that seeds the library. The
+password is generated rather than chosen, so it never reaches a shell history or a commit.

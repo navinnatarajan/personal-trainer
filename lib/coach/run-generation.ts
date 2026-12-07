@@ -17,9 +17,15 @@ import Anthropic from "@anthropic-ai/sdk";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { assembleCoachContext, todayInTimezone } from "./assemble";
+import {
+  checkShape,
+  planSession,
+  planWeekShape,
+  writeWeekNote,
+  type WeekShape,
+} from "./stages";
 import { applyPlanOverlay, type PlanChange, type PlanSession } from "./plan-overlay";
-import { generateWeekPlan } from "./generate-plan";
-import type { WeekPlan } from "./generate-plan";
+import { generateWeekPlan, validatePlan, type PlannedSession, type WeekPlan } from "./generate-plan";
 
 /**
  * How long a `generating` row may sit before it is presumed dead.
@@ -192,6 +198,244 @@ export async function startGeneration(opts: {
       ? runGeneration({ ...opts, db, weekPlanId })
       : Promise.resolve(),
   };
+}
+
+/**
+ * Steps the client should expect: the shape, each session, the note.
+ *
+ * The shape retry is deliberately not counted. It was, inferred from whether warnings were
+ * present — and a successful retry clears them, so the total went from 7 back to 6 and the
+ * progress bar moved backwards mid-generation. A bar that pauses is honest; one that
+ * reverses is a bug the user can see.
+ */
+function stepTotal(shape: WeekShape): number {
+  return 1 + shape.days.filter((d) => !d.is_rest).length + 1;
+}
+
+export interface AdvanceResult {
+  ok: boolean;
+  error?: string;
+  done: boolean;
+  /** What was just completed, for the progress line. */
+  stage?: "shape" | "session" | "note";
+  step?: number;
+  total?: number;
+  weekPlanId?: string;
+}
+
+/**
+ * Performs exactly ONE stage of a generation and persists it.
+ *
+ * Called repeatedly by the client. One stage per request is the whole point: the host caps
+ * a function at 60 seconds and a complete generation is 89-108s, so the only way to finish
+ * on this plan is to stop asking a single request to do all of it.
+ *
+ * Resumable by construction, which is a second benefit rather than the goal: progress is
+ * in the row, so a dropped connection or a killed function costs one step instead of the
+ * week. Calling it again picks up where it stopped.
+ */
+export async function advanceGeneration(
+  db: SupabaseClient,
+  userId: string,
+  client?: Anthropic,
+): Promise<AdvanceResult> {
+  const { data: row, error } = await db
+    .from("week_plans")
+    .select(
+      "id, week_number, starts_on, ends_on, status, generation_stage, generation_shape, raw_plan, warnings",
+    )
+    .eq("user_id", userId)
+    .eq("status", "generating")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) return { ok: false, done: true, error: sanitiseError(error.message) };
+  if (!row) return { ok: false, done: true, error: "Nothing is waiting to be generated." };
+
+  const weekPlanId = row.id as string;
+  const weekNumber = row.week_number as number;
+  const weekStart = row.starts_on as string;
+  const weekEnd = row.ends_on as string;
+
+  const { data: checkin } = await db
+    .from("checkins")
+    .select("notes")
+    .eq("user_id", userId)
+    .eq("week_number", weekNumber)
+    .maybeSingle();
+  const notes = (checkin?.notes ?? null) as string | null;
+
+  const fail = async (message: string): Promise<AdvanceResult> => {
+    await db
+      .from("week_plans")
+      .update({
+        status: "failed",
+        generation_error: sanitiseError(message),
+        generation_finished_at: new Date().toISOString(),
+      })
+      .eq("id", weekPlanId);
+    return { ok: false, done: true, error: sanitiseError(message), weekPlanId };
+  };
+
+  try {
+    const context = await assembleCoachContext(db, { userId, currentWeek: weekNumber });
+    const stage = (row.generation_stage ?? null) as string | null;
+
+    /*
+     * ---- stage 1: the shape ----------------------------------------------
+     *
+     * Exactly one model call per request, and the retry is its own request rather than a
+     * second call inside this one. Measured why: a shape call plus its retry in one
+     * handler took 68.8s against a 60s cap — the two calls were individually fine and the
+     * request was not. One call per step is the invariant that keeps every request inside
+     * the cap, whatever any single stage decides to do.
+     */
+    if (stage === null) {
+      const shaped = await planWeekShape({
+        context, weekStart, weekEnd, weekNumber, notes, client,
+      });
+      const problems = checkShape(shaped.value, context);
+
+      const { error: writeError } = await db
+        .from("week_plans")
+        .update({
+          // A failed check earns one more attempt, as its own step.
+          generation_stage: problems.length ? "shape_retry" : "sessions",
+          generation_shape: shaped.value,
+          headline: shaped.value.headline,
+          warnings: problems,
+        })
+        .eq("id", weekPlanId);
+      if (writeError) return fail(writeError.message);
+
+      return {
+        ok: true, done: false, stage: "shape", step: 1,
+        total: stepTotal(shaped.value), weekPlanId,
+      };
+    }
+
+    /*
+     * ---- stage 1b: one retry of the shape --------------------------------
+     *
+     * Group frequency and consecutive-day violations are properties of the shape rather
+     * than of exercise selection, so this is the cheap place to catch them: a failed check
+     * costs one ~20s call instead of two minutes of session work that would be discarded.
+     */
+    if (stage === "shape_retry") {
+      const previous = row.generation_shape as WeekShape | null;
+      const previousProblems = ((row.warnings ?? []) as string[]).slice();
+
+      const second = await planWeekShape({
+        context, weekStart, weekEnd, weekNumber, notes, client,
+        previousProblems,
+      });
+      const secondProblems = checkShape(second.value, context);
+
+      // Keep the retry only if it is actually better. A second attempt that breaks
+      // different rules is not an improvement, and preferring the newer one regardless
+      // would make the behaviour impossible to reason about.
+      const better = !previous || secondProblems.length < previousProblems.length;
+      const shape = better ? second.value : previous;
+      const problems = better ? secondProblems : previousProblems;
+
+      const { error: writeError } = await db
+        .from("week_plans")
+        .update({
+          generation_stage: "sessions",
+          generation_shape: shape,
+          headline: shape!.headline,
+          warnings: problems,
+        })
+        .eq("id", weekPlanId);
+      if (writeError) return fail(writeError.message);
+
+      // Still step 1: the retry replaces the shape rather than adding to the week.
+      return {
+        ok: true, done: false, stage: "shape", step: 1,
+        total: stepTotal(shape!), weekPlanId,
+      };
+    }
+
+    const shape = row.generation_shape as WeekShape | null;
+    if (!shape) return fail("The week's shape is missing, so the rest cannot be built.");
+
+    const trainingDays = shape.days.filter((d) => !d.is_rest);
+    const total = stepTotal(shape);
+    const built = ((row.raw_plan as { sessions?: unknown[] } | null)?.sessions ?? []) as Array<
+      PlannedSession
+    >;
+
+    // ---- stage 2: one session per call -------------------------------------
+    if (stage === "sessions" && built.length < trainingDays.length) {
+      const day = trainingDays[built.length];
+      const filled = await planSession({
+        context, weekStart, weekEnd, weekNumber, notes, shape, day, client,
+        alreadyPlanned: built.map((s) => ({ dow: s.dow, names: s.exercises.map((e) => e.name) })),
+      });
+
+      const session: PlannedSession = {
+        dow: day.dow,
+        date: day.date,
+        session_name: day.session_name,
+        time_budget_min: day.time_budget_min,
+        warmup_min: day.warmup_min,
+        warmup_note: day.warmup_note,
+        headline: day.headline,
+        exercises: filled.value.exercises,
+      };
+
+      const sessions = [...built, session];
+      const { error: writeError } = await db
+        .from("week_plans")
+        .update({
+          raw_plan: { headline: shape.headline, week_note: "", sessions },
+          generation_stage: sessions.length === trainingDays.length ? "note" : "sessions",
+        })
+        .eq("id", weekPlanId);
+      if (writeError) return fail(writeError.message);
+
+      return {
+        ok: true, done: false, stage: "session",
+        step: 1 + sessions.length, total, weekPlanId,
+      };
+    }
+
+    // ---- stage 3: the week note, then the plan is a draft ------------------
+    const plan: WeekPlan = {
+      headline: shape.headline,
+      week_note: "",
+      sessions: built,
+    };
+    const findings = validatePlan(plan, context);
+    const note = await writeWeekNote({
+      context, weekStart, weekEnd, weekNumber, notes, shape, client,
+      sessions: built.map((s) => ({
+        dow: s.dow,
+        session_name: s.session_name,
+        names: s.exercises.map((e) => e.name),
+      })),
+      findings,
+    });
+
+    const { error: writeError } = await db
+      .from("week_plans")
+      .update({
+        status: "draft",
+        generation_stage: "done",
+        raw_plan: { ...plan, week_note: note.value },
+        notes: note.value,
+        warnings: findings.map(sanitiseError),
+        generation_source: "model",
+        generation_finished_at: new Date().toISOString(),
+      })
+      .eq("id", weekPlanId);
+    if (writeError) return fail(writeError.message);
+
+    return { ok: true, done: true, stage: "note", step: total, total, weekPlanId };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "The plan request failed.");
+  }
 }
 
 /**

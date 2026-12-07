@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getUser } from "@/lib/supabase/server";
-import { resumeGeneration, serviceClient } from "@/lib/coach/run-generation";
+import { advanceGeneration, serviceClient } from "@/lib/coach/run-generation";
 
 /**
  * Runs a pending generation to completion, inside a request that is allowed to take as
@@ -17,10 +17,17 @@ import { resumeGeneration, serviceClient } from "@/lib/coach/run-generation";
  * A route handler fixes it by making the work the response rather than something that
  * happens after it. The function stays alive because the client is still waiting.
  *
- * `maxDuration` is the load-bearing line. A measured generation is 70–110 seconds, so the
- * platform default (15s on Vercel Pro) would kill this too, silently and in the same way.
- * 300 is the Pro ceiling. On Hobby the ceiling is 60s, which is below the job — see
- * docs/DECISIONS.md, because that is a hosting decision rather than a code one.
+ * **One stage per request.** The project is on Vercel Hobby, where a function is capped at
+ * 60 seconds and no setting raises it — so a complete generation (89–108s measured) could
+ * never finish here however the handler was written. Each call now does one step: the
+ * shape of the week (~13s), then one session (~10s), then the week note. The client calls
+ * until it is told `done`.
+ *
+ * Progress is persisted on the row rather than held in the process, so a dropped
+ * connection or a killed function costs one step instead of the week.
+ *
+ * `maxDuration` stays declared for the case where the project moves to a plan that honours
+ * it; it is a ceiling, not a target, and nothing here needs more than about 20 seconds.
  */
 export const maxDuration = 300;
 export const runtime = "nodejs";
@@ -32,13 +39,20 @@ export async function POST() {
     return NextResponse.json({ ok: false, error: "Not signed in." }, { status: 401 });
   }
 
-  // Everything is driven from the row: which week, which span, what the user said at the
-  // check-in. The client sends nothing, so it cannot ask for a different week than the one
-  // it was shown, and a retry cannot smuggle in different inputs.
-  const result = await resumeGeneration(serviceClient(), user.id);
+  // Everything is driven from the row: which week, which span, how far it got, what the
+  // user said at the check-in. The client sends nothing, so it cannot ask for a different
+  // week than the one it was shown and a retry cannot smuggle in different inputs.
+  const result = await advanceGeneration(serviceClient(), user.id);
 
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error }, { status: 409 });
   }
-  return NextResponse.json({ ok: true, weekPlanId: result.weekPlanId });
+  return NextResponse.json({
+    ok: true,
+    done: result.done,
+    stage: result.stage,
+    step: result.step,
+    total: result.total,
+    weekPlanId: result.weekPlanId,
+  });
 }

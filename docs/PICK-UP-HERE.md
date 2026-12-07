@@ -6,7 +6,7 @@ Everything below is committed and pushed; nothing is half-built.
 
 | | |
 |---|---|
-| Migrations | 25, all applied live |
+| Migrations | 26, all applied live |
 | Tests | 373 unit, `tsc`/`eslint` clean. **One integration test is red** — fallback, see below |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
@@ -28,9 +28,17 @@ still load.
 **Still unverified by a human: the whole flow through the app.** Every plan that exists was
 generated from a dev machine. Press the button and watch it.
 
-**Hosting question still open:** Vercel Hobby caps a function at 60s; generation is 89–108s
-and a retry doubles it. The route declares `maxDuration = 300`, which needs Pro. Confirm the
-plan before trusting the button.
+**The Hobby cap is solved, not worked around.** Generation runs in stages, one per request:
+shape (~29s), one session each (~16–20s), week note (~9s). Slowest single request measured
+**35.0s against the 60s cap**; 141s total across 7 requests. Progress is persisted on the
+row, so a killed step costs one step rather than the week. Invariant to preserve: **one
+model call per request** — the first attempt put the shape retry in the same handler and
+that request took 68.8s.
+
+**A test account exists**, un-onboarded on purpose so it exercises onboarding and the
+library seed. Credentials are not in this repo; ask, or reset with the admin API. `/login`
+now has a collapsed email form under the Google button — no sign-up, admin-created accounts
+only.
 
 ## Shipped 6 Dec
 

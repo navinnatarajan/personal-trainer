@@ -1,8 +1,10 @@
 import { GoogleButton } from "./google-button";
+import { EmailForm } from "./email-form";
 
 /**
- * Deliberately plain. One button, one decision — there is nothing here worth designing
- * beyond making it unmistakable and reachable with a thumb.
+ * Deliberately plain. Google is the decision — unmistakable and reachable with a thumb —
+ * with a collapsed email form underneath for test accounts, which cannot use Google
+ * because they have to be accounts somebody can be handed.
  */
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   // Promise-based since Next.js 15.
@@ -28,6 +30,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
 
         <div className="mt-9">
           <GoogleButton next={next} />
+          <EmailForm next={next} />
         </div>
 
         {error && (
