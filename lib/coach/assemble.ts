@@ -464,6 +464,7 @@ export async function assembleCoachContext(
       ),
       days: availability.days,
       availabilityOverridden: availability.overridden,
+      plannedActivities: availability.activities,
       checkinDow: profile.checkin_dow,
     },
     activities: ((activityRes.data ?? []) as Array<{

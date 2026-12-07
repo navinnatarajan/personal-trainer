@@ -1309,3 +1309,62 @@ weight against progression and does not know a day has already happened, so it r
 190. Harmless but noisy, and it cannot be fixed by date alone because the day in question
 is the first day of the week. Worth solving when prefilling a performed session becomes a
 real feature rather than something done through the notes box.
+
+## Activities belong in the check-in form, not the notes box
+
+**2026-12-07** — Asked for directly, and the reason it matters had already been paid for.
+
+The check-in said *"PT on Tuesday, travelling to Chicago Wednesday, hotel gym Friday"*. The
+only place to put that was the free-text note. A later regenerate submitted an empty note,
+which overwrote it, and the coach then scheduled loaded leg work on the Wednesday — against
+a stored rule that says never to do that. The rule was fine; the information was gone.
+
+**Prose is the right home for things with no shape** — soreness, a mood, a borrowed gym's
+quirks. *"Tuesday is PT"* has a shape. Anything with a shape should be data, because data
+survives being overwritten and reaches the parts of the system that compute rather than
+read.
+
+Each day in the check-in now carries `activities: [{kind, name, minutes}]`, with kinds
+`pt | sport | cardio | walk | other`. PT is first in the picker because it is the one the
+coach has a standing rule about.
+
+**Activities are independent of `canTrain`, and that is the whole design.** A PT Tuesday
+with no gym session is still load to program around. `stated.days` only ever carried
+trainable days, so a rest-day activity had nowhere to live and vanished from the context —
+which is why they are carried as `stated.plannedActivities`, keyed by weekday, separate
+from availability.
+
+The prompt renders them in two places: appended to a training day that also has one, and as
+their own section for days with no session — *"Not gym days, but not rest either"* — with PT
+annotated as a leg session for scheduling purposes.
+
+Verified by rendering the real prompt: *"Tue: PT (45 min) — physical therapy. Treat it as a
+leg session for scheduling purposes."* The regenerated week then put leg press on Sunday,
+five days clear, and said why.
+
+## The check-in has to be in memory across regenerations
+
+**2026-12-07** — Raised as a principle after the data loss, and it is the right one: a
+correction is **incremental**, so the context it corrects has to still be there.
+
+Already fixed by seeding the form from the stored `checkins` row (see the regenerate entry
+above), but worth stating as the rule rather than as a bug fix: **the stored check-in is the
+source of truth for the next generation, and client state is a cache of it.** Any field the
+form holds that is not seeded from storage is a field a reload silently blanks.
+
+What still only lives in client state and should be watched: nothing, as of this change —
+`notes` seeds from `savedNotes`, the day editor from `savedDays`, and the action merges
+rather than replaces. The next field added to that form needs the same treatment.
+
+## Editing a draft already exists, and should stay secondary
+
+**2026-12-07** — Asked for: discard, swap, add, then regenerate. All four are already on the
+draft review screen — `SessionCard` takes `onSwapExercise` and `onAddExercise`, and the
+screen has "Rebuild with this" for a correction plus a discard.
+
+Recorded because of the second half of the request, which is the more interesting half:
+**reaching for those controls is a signal, not a feature to optimise.** If a user is
+routinely swapping exercises out of a generated plan, the coach does not understand them and
+the fix belongs in the context or the prompt, not in making editing faster. So the controls
+stay where they are — available, not promoted — and a future version should count how often
+they are used and treat a rising number as a defect in generation.

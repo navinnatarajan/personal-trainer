@@ -38,6 +38,14 @@ export interface WeekDayInput {
   dow: number;
   canTrain: boolean;
   durationMin: number | null;
+  /**
+   * PT, a sport, cardio — whatever else is happening that day.
+   *
+   * Collected per day rather than described in the notes box, because the notes box is
+   * prose and prose was lost on the first regenerate that overwrote it. A PT day is the
+   * single input the stored leg-press rule has always needed.
+   */
+  activities?: Array<{ kind: string; name?: string; minutes?: number | null }>;
 }
 
 /**
@@ -172,6 +180,7 @@ export async function requestPlan(
     .maybeSingle();
   if (existingError) return { ok: false, error: existingError.message };
 
+  const KINDS = ["pt", "sport", "cardio", "walk", "other"];
   const cleanDays = (days ?? [])
     .filter((d) => Number.isInteger(d.dow) && d.dow >= 1 && d.dow <= 7)
     .map((d) => ({
@@ -181,6 +190,16 @@ export async function requestPlan(
         typeof d.durationMin === "number" && d.durationMin >= 5 && d.durationMin <= 300
           ? Math.round(d.durationMin)
           : null,
+      activities: (d.activities ?? [])
+        .filter((a) => typeof a?.kind === "string" && KINDS.includes(a.kind))
+        .map((a) => ({
+          kind: a.kind,
+          name: typeof a.name === "string" && a.name.trim() ? a.name.trim() : a.kind,
+          minutes:
+            typeof a.minutes === "number" && a.minutes >= 5 && a.minutes <= 600
+              ? Math.round(a.minutes)
+              : null,
+        })),
     }));
 
   const trimmedNotes = notes.trim();

@@ -29,6 +29,7 @@ function initialDays(standing: ReadonlyArray<WeekDayInput>): WeekDayInput[] {
     return {
       dow,
       canTrain: d?.canTrain ?? false,
+      activities: d?.activities ?? [],
       // A day they can train with no length set still needs one to compute with, and 45
       // is the middle of the offered range rather than a number derived from nothing.
       durationMin: d?.canTrain ? (d.durationMin ?? 45) : (d?.durationMin ?? null),
@@ -404,6 +405,21 @@ function CheckIn({
 const DURATIONS = [30, 45, 60, 75, 90] as const;
 
 /**
+ * The activities a day can carry, in the order they matter for programming.
+ *
+ * PT first because it is the one the coach has a standing rule about, and because it was
+ * the input the app had no way to accept — it could only be typed into the notes box,
+ * where a regenerate destroyed it.
+ */
+const ACTIVITY_KINDS = [
+  { kind: "pt", label: "PT" },
+  { kind: "sport", label: "Sport" },
+  { kind: "cardio", label: "Cardio" },
+  { kind: "walk", label: "Walk" },
+  { kind: "other", label: "Other" },
+] as const;
+
+/**
  * This week's days, prefilled from the standing preference.
  *
  * Structured rather than prose because the planner computes with these: the split
@@ -424,11 +440,25 @@ function WeekDays({
   setDays: (v: WeekDayInput[]) => void;
   changed: boolean;
 }) {
+  const [openDow, setOpenDow] = useState<number | null>(null);
+
   const set = (dow: number, patch: Partial<WeekDayInput>) =>
     setDays(days.map((d) => (d.dow === dow ? { ...d, ...patch } : d)));
 
+  const toggleActivity = (dow: number, kind: string) => {
+    const day = days.find((d) => d.dow === dow);
+    const current = day?.activities ?? [];
+    const has = current.some((a) => a.kind === kind);
+    set(dow, {
+      activities: has
+        ? current.filter((a) => a.kind !== kind)
+        : [...current, { kind, name: ACTIVITY_KINDS.find((k) => k.kind === kind)!.label }],
+    });
+  };
+
   const training = days.filter((d) => d.canTrain);
   const total = training.reduce((a, d) => a + (d.durationMin ?? 0), 0);
+  const activityCount = days.reduce((a, d) => a + (d.activities?.length ?? 0), 0);
 
   return (
     <div className="flex flex-col gap-[7px]">
@@ -437,52 +467,104 @@ function WeekDays({
       </span>
 
       <div className="flex flex-col gap-1.5 rounded-[12px] border border-line bg-card p-2">
-        {days.map((d) => (
-          <div key={d.dow} className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => set(d.dow, { canTrain: !d.canTrain })}
-              aria-pressed={d.canTrain}
-              className={`flex min-h-[44px] w-[76px] shrink-0 items-center justify-center rounded-[10px] border font-sans text-[12px] font-bold uppercase tracking-[0.08em] ${
-                d.canTrain
-                  ? "border-sage bg-sage/15 text-sage"
-                  : "border-line bg-card-2 text-steel"
-              }`}
-            >
-              {DOW_LABEL[d.dow]}
-            </button>
+        {days.map((d) => {
+          const acts = d.activities ?? [];
+          const open = openDow === d.dow;
+          return (
+            <div key={d.dow} className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => set(d.dow, { canTrain: !d.canTrain })}
+                  aria-pressed={d.canTrain}
+                  className={`flex min-h-[44px] w-[62px] shrink-0 items-center justify-center rounded-[10px] border font-sans text-[12px] font-bold uppercase tracking-[0.06em] ${
+                    d.canTrain
+                      ? "border-sage bg-sage/15 text-sage"
+                      : "border-line bg-card-2 text-steel"
+                  }`}
+                >
+                  {DOW_LABEL[d.dow]}
+                </button>
 
-            {d.canTrain ? (
-              <div className="flex min-w-0 flex-1 gap-1">
-                {DURATIONS.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => set(d.dow, { durationMin: m })}
-                    aria-pressed={d.durationMin === m}
-                    className={`min-h-[44px] flex-1 rounded-[10px] border font-mono text-[12px] tabular-nums ${
-                      d.durationMin === m
-                        ? "border-bone bg-card-2 text-bone"
-                        : "border-line text-steel"
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
+                {d.canTrain ? (
+                  <div className="flex min-w-0 flex-1 gap-1">
+                    {DURATIONS.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => set(d.dow, { durationMin: m })}
+                        aria-pressed={d.durationMin === m}
+                        className={`min-h-[44px] flex-1 rounded-[10px] border font-mono text-[12px] tabular-nums ${
+                          d.durationMin === m
+                            ? "border-bone bg-card-2 text-bone"
+                            : "border-line text-steel"
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="flex min-h-[44px] flex-1 items-center px-1 text-[12.5px] text-steel">
+                    Not training
+                  </span>
+                )}
+
+                {/* Available on every day, training or not — PT on a rest day is the case
+                    that matters most and the one the app could not express. */}
+                <button
+                  type="button"
+                  onClick={() => setOpenDow(open ? null : d.dow)}
+                  aria-expanded={open}
+                  className={`flex min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[10px] border font-mono text-[15px] ${
+                    acts.length
+                      ? "border-clay bg-clay/15 text-clay"
+                      : "border-line text-steel"
+                  }`}
+                  aria-label={`Other activity on ${DOW_LABEL[d.dow]}`}
+                >
+                  {acts.length ? acts.length : "+"}
+                </button>
               </div>
-            ) : (
-              <span className="flex min-h-[44px] flex-1 items-center px-1 text-[12.5px] text-steel">
-                Not training
-              </span>
-            )}
-          </div>
-        ))}
+
+              {acts.length > 0 && !open && (
+                <span className="pl-[70px] font-mono text-[10px] uppercase tracking-[0.08em] text-clay">
+                  {acts.map((a) => a.name).join(", ")}
+                </span>
+              )}
+
+              {open && (
+                <div className="ml-[70px] flex flex-wrap gap-1 rounded-[10px] border border-line bg-card-2 p-1.5">
+                  {ACTIVITY_KINDS.map((k) => {
+                    const on = acts.some((a) => a.kind === k.kind);
+                    return (
+                      <button
+                        key={k.kind}
+                        type="button"
+                        onClick={() => toggleActivity(d.dow, k.kind)}
+                        aria-pressed={on}
+                        className={`min-h-[36px] rounded-full border px-3 font-sans text-[11px] font-bold uppercase tracking-[0.06em] ${
+                          on ? "border-clay bg-clay/20 text-clay" : "border-line text-muted"
+                        }`}
+                      >
+                        {k.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <p className="text-[12px] leading-relaxed text-muted">
         {training.length === 0
           ? "No training days selected — the coach will plan a rest week and say why."
-          : `${training.length} ${training.length === 1 ? "day" : "days"}, ${total} min total.`}{" "}
+          : `${training.length} ${training.length === 1 ? "day" : "days"}, ${total} min total.`}
+        {activityCount > 0
+          ? ` ${activityCount} other ${activityCount === 1 ? "activity" : "activities"} — the coach programs around them.`
+          : ""}{" "}
         {changed ? (
           <span className="text-clay">
             Changed for this week only. Your usual week is untouched.

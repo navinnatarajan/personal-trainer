@@ -177,3 +177,51 @@ describe("every state offers an action", () => {
     expect(html).toMatch(/building|Building/);
   });
 });
+
+/**
+ * Activities as structured input.
+ *
+ * They could previously only be typed into the notes box, which is how "PT on Tuesday"
+ * came to be destroyed by a regenerate — and with it the only thing that let the coach
+ * keep loaded leg work off the Wednesday.
+ */
+describe("other activities on a day", () => {
+  const WITH_PT = [
+    { dow: 1, canTrain: true, durationMin: 45, activities: [] },
+    {
+      dow: 2,
+      canTrain: false,
+      durationMin: 45,
+      activities: [{ kind: "pt", name: "PT" }],
+    },
+    { dow: 3, canTrain: true, durationMin: 45, activities: [] },
+    { dow: 4, canTrain: false, durationMin: 30, activities: [] },
+    { dow: 5, canTrain: true, durationMin: 30, activities: [] },
+    {
+      dow: 6,
+      canTrain: false,
+      durationMin: 60,
+      activities: [{ kind: "sport", name: "Volleyball" }],
+    },
+    { dow: 7, canTrain: true, durationMin: 60, activities: [] },
+  ];
+
+  it("shows what is on a day that is not a training day", () => {
+    const html = render(null, OVERDUE, { savedDays: WITH_PT as never });
+    expect(html).toContain("PT");
+    expect(html).toContain("Volleyball");
+  });
+
+  it("counts them separately from training days", () => {
+    const html = render(null, OVERDUE, { savedDays: WITH_PT as never });
+    expect(html).toContain("4 days, 180 min total");
+    expect(html).toContain("2 other activities");
+  });
+
+  it("offers the picker on every day, not only trainable ones", () => {
+    const html = render(null, OVERDUE, { savedDays: WITH_PT as never });
+    for (const d of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
+      expect(html, d).toContain(`Other activity on ${d}`);
+    }
+  });
+});

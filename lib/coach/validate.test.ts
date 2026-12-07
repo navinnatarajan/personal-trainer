@@ -35,6 +35,7 @@ function context(): CoachContext {
     stated: {
       sessionsPerWeek: 4,
       availabilityOverridden: false,
+      plannedActivities: [],
       days: [{ dow: 6, durationMin: 60 }],
       checkinDow: 7,
     },

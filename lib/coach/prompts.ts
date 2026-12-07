@@ -335,7 +335,39 @@ export function renderContext(
     );
   }
   for (const d of ctx.stated.days) {
-    L.push(`- ${DOW[d.dow]}: ${d.durationMin ?? "no budget set"} min`);
+    const sameDay = ctx.stated.plannedActivities.filter((a) => a.dow === d.dow);
+    const also = sameDay.length
+      ? ` — also ${sameDay.map((a) => `${a.name}${a.minutes ? ` ${a.minutes}m` : ""}`).join(", ")}`
+      : "";
+    L.push(`- ${DOW[d.dow]}: ${d.durationMin ?? "no budget set"} min${also}`);
+  }
+
+  /*
+   * Activities on days with no gym session.
+   *
+   * These used to be expressible only in the notes box, and that is how PT on a Tuesday
+   * came to be lost: a regenerate overwrote the note, the coach never learned the day, and
+   * it put loaded leg work on the Wednesday. Stated as data, a day like this survives
+   * every regeneration.
+   */
+  const restDayActivities = ctx.stated.plannedActivities.filter(
+    (a) => !ctx.stated.days.some((d) => d.dow === a.dow),
+  );
+  if (restDayActivities.length) {
+    L.push("");
+    L.push("Not gym days, but not rest either:");
+    for (const a of restDayActivities) {
+      L.push(
+        `- ${DOW[a.dow]}: ${a.name}${a.minutes ? ` (${a.minutes} min)` : ""}` +
+          (a.kind === "pt"
+            ? " — physical therapy. Treat it as a leg session for scheduling purposes."
+            : ""),
+      );
+    }
+    L.push(
+      "Program around these the way you would around a session you prescribed: the day" +
+        " after a demanding one is not the day for heavy work on the same muscles.",
+    );
   }
   L.push("");
 

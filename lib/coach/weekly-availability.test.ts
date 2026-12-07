@@ -7,10 +7,10 @@ import {
 } from "./weekly-availability";
 
 const standing = [
-  { dow: 1, canTrain: true, durationMin: 30 },
+  { dow: 1, canTrain: true, durationMin: 30, activities: [] },
   { dow: 2, canTrain: false, durationMin: null },
-  { dow: 4, canTrain: true, durationMin: 30 },
-  { dow: 6, canTrain: true, durationMin: 90 },
+  { dow: 4, canTrain: true, durationMin: 30, activities: [] },
+  { dow: 6, canTrain: true, durationMin: 90, activities: [] },
 ];
 
 describe("parseWeeklyDays", () => {
@@ -30,23 +30,23 @@ describe("parseWeeklyDays", () => {
   it("keeps valid days and drops junk entries", () => {
     const got = parseWeeklyDays({
       days: [
-        { dow: 1, canTrain: true, durationMin: 45 },
-        { dow: 9, canTrain: true, durationMin: 45 },
+        { dow: 1, canTrain: true, durationMin: 45, activities: [] },
+        { dow: 9, canTrain: true, durationMin: 45, activities: [] },
         { dow: 2.5, canTrain: true, durationMin: 45 },
         "nope",
         null,
         { canTrain: true },
       ],
     });
-    expect(got).toEqual([{ dow: 1, canTrain: true, durationMin: 45 }]);
+    expect(got).toEqual([{ dow: 1, canTrain: true, durationMin: 45, activities: [] }]);
   });
 
   it("drops an implausible duration rather than clamping it to a number nobody chose", () => {
-    expect(parseWeeklyDays({ days: [{ dow: 3, canTrain: true, durationMin: 9000 }] })).toEqual([
-      { dow: 3, canTrain: true, durationMin: null },
+    expect(parseWeeklyDays({ days: [{ dow: 3, canTrain: true, durationMin: 9000, activities: [] }] })).toEqual([
+      { dow: 3, canTrain: true, durationMin: null, activities: [] },
     ]);
-    expect(parseWeeklyDays({ days: [{ dow: 3, canTrain: true, durationMin: 2 }] })).toEqual([
-      { dow: 3, canTrain: true, durationMin: null },
+    expect(parseWeeklyDays({ days: [{ dow: 3, canTrain: true, durationMin: 2, activities: [] }] })).toEqual([
+      { dow: 3, canTrain: true, durationMin: null, activities: [] },
     ]);
   });
 
@@ -55,18 +55,18 @@ describe("parseWeeklyDays", () => {
   // not silently lose the length that was set.
   it("treats a missing canTrain as false, and keeps the duration anyway", () => {
     expect(parseWeeklyDays({ days: [{ dow: 3, durationMin: 45 }] })).toEqual([
-      { dow: 3, canTrain: false, durationMin: 45 },
+      { dow: 3, canTrain: false, durationMin: 45, activities: [] },
     ]);
     expect(parseWeeklyDays({ days: [{ dow: 3, canTrain: "yes", durationMin: 45 }] })).toEqual([
-      { dow: 3, canTrain: false, durationMin: 45 },
+      { dow: 3, canTrain: false, durationMin: 45, activities: [] },
     ]);
   });
 
   it("ignores a duplicated day rather than counting it twice", () => {
     const got = parseWeeklyDays({
       days: [
-        { dow: 1, canTrain: true, durationMin: 30 },
-        { dow: 1, canTrain: true, durationMin: 90 },
+        { dow: 1, canTrain: true, durationMin: 30, activities: [] },
+        { dow: 1, canTrain: true, durationMin: 90, activities: [] },
       ],
     });
     expect(got).toHaveLength(1);
@@ -89,8 +89,8 @@ describe("resolveAvailability", () => {
     const got = resolveAvailability({
       standing,
       weekly: [
-        { dow: 2, canTrain: true, durationMin: 40 },
-        { dow: 4, canTrain: true, durationMin: 40 },
+        { dow: 2, canTrain: true, durationMin: 40, activities: [] },
+        { dow: 4, canTrain: true, durationMin: 40, activities: [] },
       ],
     });
     expect(got.overridden).toBe(true);
@@ -104,15 +104,15 @@ describe("resolveAvailability", () => {
 
   it("honours an override with nothing in it", () => {
     const got = resolveAvailability({ standing, weekly: [] });
-    expect(got).toEqual({ days: [], overridden: true });
+    expect(got).toEqual({ days: [], activities: [], overridden: true });
   });
 
   it("sorts by weekday whatever order they arrive in", () => {
     const got = resolveAvailability({
       standing: [],
       weekly: [
-        { dow: 6, canTrain: true, durationMin: 60 },
-        { dow: 2, canTrain: true, durationMin: 60 },
+        { dow: 6, canTrain: true, durationMin: 60, activities: [] },
+        { dow: 2, canTrain: true, durationMin: 60, activities: [] },
       ],
     });
     expect(got.days.map((d) => d.dow)).toEqual([2, 6]);
@@ -132,5 +132,72 @@ describe("sessionsThisWeek", () => {
 
   it("returns zero for a week with no days, rather than the commitment", () => {
     expect(sessionsThisWeek(4, 0)).toBe(0);
+  });
+});
+
+describe("activities on a day", () => {
+  it("parses the kinds it knows and drops the rest", () => {
+    const got = parseWeeklyDays({
+      days: [
+        {
+          dow: 2,
+          canTrain: false,
+          durationMin: null,
+          activities: [
+            { kind: "pt", name: "  Physio  ", minutes: 45 },
+            { kind: "sport", minutes: 90 },
+            { kind: "astrology", name: "nope" },
+            { kind: "cardio", minutes: 2 },
+            "not an object",
+          ],
+        },
+      ],
+    });
+    expect(got![0].activities).toEqual([
+      { kind: "pt", name: "Physio", minutes: 45 },
+      // No name given, so the kind stands in rather than an empty string.
+      { kind: "sport", name: "sport", minutes: 90 },
+      // Two minutes is not a session; the figure is dropped, the activity is not.
+      { kind: "cardio", name: "cardio", minutes: null },
+    ]);
+  });
+
+  // The reason the field exists. PT on Tuesday with no gym session has to survive into the
+  // context: it is leg work, and the stored rule about leg press the day after PT needs it.
+  it("keeps activities on days the user cannot train", () => {
+    const got = resolveAvailability({
+      standing: [],
+      weekly: [
+        { dow: 1, canTrain: true, durationMin: 45, activities: [] },
+        {
+          dow: 2,
+          canTrain: false,
+          durationMin: null,
+          activities: [{ kind: "pt", name: "PT", minutes: 45 }],
+        },
+      ],
+    });
+    expect(got.days.map((d) => d.dow)).toEqual([1]);
+    expect(got.activities).toEqual([{ dow: 2, kind: "pt", name: "PT", minutes: 45 }]);
+  });
+
+  it("orders activities by weekday", () => {
+    const got = resolveAvailability({
+      standing: [],
+      weekly: [
+        { dow: 6, canTrain: false, durationMin: null, activities: [{ kind: "sport", name: "Volleyball", minutes: 90 }] },
+        { dow: 2, canTrain: false, durationMin: null, activities: [{ kind: "pt", name: "PT", minutes: 45 }] },
+      ],
+    });
+    expect(got.activities.map((a) => a.dow)).toEqual([2, 6]);
+  });
+
+  it("reports none when the standing preference is in use", () => {
+    const got = resolveAvailability({
+      standing: [{ dow: 1, canTrain: true, durationMin: 30 }],
+      weekly: null,
+    });
+    expect(got.activities).toEqual([]);
+    expect(got.overridden).toBe(false);
   });
 });

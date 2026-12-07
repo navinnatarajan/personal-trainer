@@ -111,6 +111,20 @@ export interface StatedAvailability {
    * reasonably conclude the user had scaled back and reprogramme around it.
    */
   availabilityOverridden: boolean;
+  /**
+   * What else is happening this week, per weekday — PT, a sport, cardio.
+   *
+   * Carried separately from `days` because it is not availability. A PT Tuesday with no
+   * gym session is load the coach must program around, and filtering it through the
+   * training-day list is exactly how it used to disappear: the only way to state it was
+   * free text, and free text is lost the moment anything overwrites the note.
+   */
+  plannedActivities: Array<{
+    dow: number;
+    kind: "pt" | "sport" | "cardio" | "walk" | "other";
+    name: string;
+    minutes: number | null;
+  }>;
   days: Array<{ dow: number; durationMin: number | null }>;
   checkinDow: number;
 }

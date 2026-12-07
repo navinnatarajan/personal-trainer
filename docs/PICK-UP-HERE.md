@@ -6,40 +6,31 @@ Everything below is committed and pushed; nothing is half-built.
 
 | | |
 |---|---|
-| Migrations | 24, all applied live |
-| Tests | 367 unit, `tsc`/`eslint` clean. **One integration test is red** — fallback, see below |
+| Migrations | 25, all applied live |
+| Tests | 373 unit, `tsc`/`eslint` clean. **One integration test is red** — fallback, see below |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
 ## Read this first
 
-**Week 15 is a draft waiting for review**, regenerated 7 Dec after two real bugs were
-fixed. Biceps twice on Friday, every major group at least twice, legs kept clear of the day
-after PT, Saturday left as the travel rest day, zero blocking warnings. The four remaining
-warnings are all Monday's already-performed weights — see DECISIONS, harmless.
+**Week 15 is a draft waiting for review**, regenerated 7 Dec with Friday at 30 min for the
+hotel gym and PT entered as structured data rather than prose. Mon prefilled / Wed upper /
+Fri hotel 30 min, DBs and cables only / Sun legs + back width. Biceps twice, leg press five
+days clear of PT, Thursday rest explained. Zero blocking warnings; the four remaining are
+Monday's already-performed weights.
 
-**The two bugs, both worth understanding before touching this flow:**
+**The check-in now collects activities per day** — PT, sport, cardio, walk, other — on every
+day, training or not. That was asked for, and it is also the fix for the bug that caused the
+bad plans: PT Tuesday could previously only be typed into the notes box, and a regenerate
+overwrote the note. `activities` are independent of `canTrain` because a PT rest day is
+still load.
 
-1. **A regenerate destroyed the check-in it was regenerating from.** `notes` was
-   `useState("")` and the day editor started from `day_preferences`, neither seeded from
-   storage — so after any page load a regenerate submitted an empty note and the standing
-   week, and the upsert wrote them over the real `checkins` row. The user lost "PT on
-   Tuesday, travelling Wednesday, hotel gym Friday". The plan then put legs the day after
-   PT, which looked like the coach failing and was actually the input being gone. Fixed in
-   two places: the client seeds from storage, and the write merges rather than replaces.
-2. **Validation was advisory.** A week shipped with no biceps work while
-   `[group-frequency] Biceps gets no direct work this week` sat in its warnings.
-   `generateWeekPlan` now retries once on a *blocking* warning with the failed checks handed
-   back as an instruction. Weight and budget disagreements are deliberately not retried.
+**Still unverified by a human: the whole flow through the app.** Every plan that exists was
+generated from a dev machine. Press the button and watch it.
 
-**Still unverified by a human:** the whole flow through the app. Both of the plans that
-exist were generated from a dev machine — the first because generation was being killed on
-serverless, this one to restore the destroyed check-in. **Press the button and watch it.**
-
-**Hosting question still open:** Vercel Hobby caps a function at 60s. Generation is 89–108s,
-and a retry doubles it. The route declares `maxDuration = 300`, which needs Pro. On Hobby
-this fails — recorded as a failure now rather than hanging, but still a failure. Confirm the
-plan.
+**Hosting question still open:** Vercel Hobby caps a function at 60s; generation is 89–108s
+and a retry doubles it. The route declares `maxDuration = 300`, which needs Pro. Confirm the
+plan before trusting the button.
 
 ## Shipped 6 Dec
 

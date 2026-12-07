@@ -17,15 +17,63 @@ export interface StandingDay {
   durationMin: number | null;
 }
 
+/** Something physical happening that day which is not a gym session. */
+export interface PlannedActivity {
+  kind: "pt" | "sport" | "cardio" | "walk" | "other";
+  /** What it is, in the user's words. Defaults to the kind's label in the UI. */
+  name: string;
+  minutes: number | null;
+}
+
 /** A day as the check-in captured it, from `checkins.user_constraints`. */
 export interface WeeklyDay {
   dow: number;
   canTrain: boolean;
   durationMin: number | null;
+  /**
+   * Activities on this day, independent of whether it is a training day.
+   *
+   * Independent on purpose, and this is the whole reason the field exists. PT on Tuesday
+   * with no gym session is a day the coach must program around — it is leg work — while
+   * `canTrain` is false. The day list only ever carried trainable days, so that Tuesday
+   * vanished from the context entirely and the stored rule about leg press the day after
+   * PT had nothing to fire against.
+   */
+  activities: PlannedActivity[];
+}
+
+const ACTIVITY_KINDS = ["pt", "sport", "cardio", "walk", "other"] as const;
+
+function parseActivities(raw: unknown): PlannedActivity[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PlannedActivity[] = [];
+  for (const a of raw) {
+    if (!a || typeof a !== "object") continue;
+    const { kind, name, minutes } = a as Record<string, unknown>;
+    if (typeof kind !== "string") continue;
+    if (!(ACTIVITY_KINDS as readonly string[]).includes(kind)) continue;
+    out.push({
+      kind: kind as PlannedActivity["kind"],
+      name: typeof name === "string" && name.trim() ? name.trim() : kind,
+      minutes:
+        typeof minutes === "number" && minutes >= 5 && minutes <= 600
+          ? Math.round(minutes)
+          : null,
+    });
+  }
+  return out;
 }
 
 export interface Availability {
   days: Array<{ dow: number; durationMin: number | null }>;
+  /**
+   * Activities across the whole week, training days and rest days alike.
+   *
+   * Kept separate from `days` because `days` is "when can you train" and these are "what
+   * else is happening" — filtering them through the training-day list is exactly how PT
+   * Tuesday disappeared.
+   */
+  activities: Array<{ dow: number } & PlannedActivity>;
   /** True when this came from the check-in rather than the standing preference. */
   overridden: boolean;
 }
@@ -57,6 +105,7 @@ export function parseWeeklyDays(raw: unknown): WeeklyDay[] | null {
         typeof durationMin === "number" && durationMin >= 5 && durationMin <= 300
           ? Math.round(durationMin)
           : null,
+      activities: parseActivities((d as Record<string, unknown>).activities),
     });
   }
   return out;
@@ -75,6 +124,11 @@ export function resolveAvailability(input: {
         .filter((d) => d.canTrain)
         .sort((a, b) => a.dow - b.dow)
         .map((d) => ({ dow: d.dow, durationMin: d.durationMin })),
+      // Every day, not just the trainable ones.
+      activities: weekly
+        .slice()
+        .sort((a, b) => a.dow - b.dow)
+        .flatMap((d) => d.activities.map((a) => ({ dow: d.dow, ...a }))),
       overridden: true,
     };
   }
@@ -84,6 +138,9 @@ export function resolveAvailability(input: {
       .filter((d) => d.canTrain)
       .sort((a, b) => a.dow - b.dow)
       .map((d) => ({ dow: d.dow, durationMin: d.durationMin })),
+    // The standing preference has no notion of activities; `user_activities` is the
+    // recurring equivalent and is rendered separately.
+    activities: [],
     overridden: false,
   };
 }

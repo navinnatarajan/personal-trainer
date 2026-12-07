@@ -85,7 +85,12 @@ export default async function PlanPage() {
     canTrain: d.can_train as boolean,
     durationMin: (d.duration_min ?? null) as number | null,
   }));
-  const savedDays = parseWeeklyDays(savedCheckin.data?.user_constraints);
+  const savedDays = parseWeeklyDays(savedCheckin.data?.user_constraints)?.map((d) => ({
+    dow: d.dow,
+    canTrain: d.canTrain,
+    durationMin: d.durationMin,
+    activities: d.activities,
+  }));
 
   return (
     <>
