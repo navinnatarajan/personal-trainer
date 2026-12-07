@@ -151,30 +151,64 @@ export async function requestPlan(
   // particular it must never touch `day_preferences`, because a week where the user is
   // travelling is not a change to how they usually train. The override is keyed by week
   // number, so it expires rather than needing to be undone.
-  if (days?.length) {
-    const clean = days
-      .filter((d) => Number.isInteger(d.dow) && d.dow >= 1 && d.dow <= 7)
-      .map((d) => ({
-        dow: d.dow,
-        canTrain: d.canTrain === true,
-        durationMin:
-          typeof d.durationMin === "number" && d.durationMin >= 5 && d.durationMin <= 300
-            ? Math.round(d.durationMin)
-            : null,
-      }));
+  /*
+   * Record the check-in, merging rather than replacing.
+   *
+   * This destroyed a real check-in. The client held `notes` in `useState("")` and `days`
+   * from the standing preference, neither seeded from storage — so a regenerate after a
+   * page load sent an empty note and the default week, and this upsert overwrote what the
+   * user had actually typed. The visible result was a plan that ignored PT on Tuesday,
+   * put a session on a travel day, and used the wrong day lengths, which read as the model
+   * being stupid rather than as data loss.
+   *
+   * The client is fixed to seed from storage. This merge is the backstop, because the
+   * failure mode is silent and the cost of being wrong is the user's own words.
+   */
+  const { data: existing, error: existingError } = await db
+    .from("checkins")
+    .select("notes, user_constraints")
+    .eq("user_id", user.id)
+    .eq("week_number", weekNumber)
+    .maybeSingle();
+  if (existingError) return { ok: false, error: existingError.message };
 
+  const cleanDays = (days ?? [])
+    .filter((d) => Number.isInteger(d.dow) && d.dow >= 1 && d.dow <= 7)
+    .map((d) => ({
+      dow: d.dow,
+      canTrain: d.canTrain === true,
+      durationMin:
+        typeof d.durationMin === "number" && d.durationMin >= 5 && d.durationMin <= 300
+          ? Math.round(d.durationMin)
+          : null,
+    }));
+
+  const trimmedNotes = notes.trim();
+  const storedNotes = ((existing?.notes ?? "") as string).trim();
+  const storedDays = (existing?.user_constraints as { days?: unknown } | null)?.days;
+
+  // Keep what is already there when the caller supplies nothing. An empty submission is
+  // far more likely to be state that was never loaded than a deliberate erasure.
+  const nextNotes = trimmedNotes || storedNotes || null;
+  const nextDays = cleanDays.length
+    ? cleanDays
+    : Array.isArray(storedDays)
+      ? storedDays
+      : [];
+
+  if (nextNotes !== null || nextDays.length > 0) {
     const { error: checkinError } = await db.from("checkins").upsert(
       {
         user_id: user.id,
         week_number: weekNumber,
-        user_constraints: { days: clean },
-        notes: notes.trim() ? notes.trim() : null,
+        user_constraints: { days: nextDays },
+        notes: nextNotes,
       },
       { onConflict: "user_id,week_number" },
     );
 
-    // Thrown back to the user rather than ignored: generating anyway would silently use
-    // the standing preferences and produce a plan for the wrong week shape.
+    // Thrown back rather than ignored: generating anyway would use the standing
+    // preferences and produce a plan for the wrong week shape.
     if (checkinError) {
       return { ok: false, error: `Could not save this week's days: ${checkinError.message}` };
     }

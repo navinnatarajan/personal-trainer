@@ -85,6 +85,10 @@ export interface GenerateOptions {
   weekNumber: number;
   /** What the user typed at this check-in. Outranks everything derived. */
   thisWeekNotes?: string | null;
+  /** 0 for the first attempt, 1 for the single retry. Internal. */
+  attempt?: number;
+  /** Checks the previous attempt failed, handed back so it can fix them. Internal. */
+  previousFailures?: string[];
   client?: Anthropic;
 }
 
@@ -95,8 +99,11 @@ export interface GenerateOptions {
 export async function generateWeekPlan(opts: GenerateOptions): Promise<GenerateResult> {
   const { context, weekStart, weekNumber, thisWeekNotes = null } = opts;
   const client = opts.client ?? new Anthropic();
+  const attempt = opts.attempt ?? 0;
 
-  const userMessage = renderContext(context, weekStart, weekNumber, thisWeekNotes, opts.weekEnd);
+  const userMessage =
+    renderContext(context, weekStart, weekNumber, thisWeekNotes, opts.weekEnd) +
+    renderPreviousFailures(opts.previousFailures);
 
   try {
     const res = await client.messages.parse({
@@ -137,6 +144,36 @@ export async function generateWeekPlan(opts: GenerateOptions): Promise<GenerateR
       return fallbackResult(context, weekStart, "The model's reply did not match the schema.");
     }
 
+    const warnings = validatePlan(res.parsed_output, context);
+    const mustFix = blockingWarnings(warnings);
+
+    /*
+     * One retry when the plan breaks its own stated rules.
+     *
+     * Why this exists: a generated week contained no biceps work at all, `validatePlan`
+     * said so in as many words, and the plan shipped anyway with the finding filed next to
+     * it. The principles were in the prompt, the check ran, and nothing closed the loop —
+     * the user was the only thing standing between a failed check and a committed week.
+     *
+     * Bounded to one attempt on purpose. Two generations is ~215s against the route's 300s
+     * budget, and a model that ignores an explicit list of its own violations twice is not
+     * going to be argued into compliance by a third try.
+     */
+    if (mustFix.length > 0 && attempt === 0) {
+      const retry = await generateWeekPlan({
+        ...opts,
+        attempt: 1,
+        previousFailures: mustFix,
+      });
+
+      // Keep the retry only if it actually fixed something. A retry that breaks different
+      // rules is not an improvement, and silently preferring the newer one would make the
+      // behaviour impossible to reason about.
+      if (blockingWarnings(retry.warnings).length < mustFix.length) {
+        return retry;
+      }
+    }
+
     return {
       plan: res.parsed_output,
       source: "model",
@@ -144,7 +181,7 @@ export async function generateWeekPlan(opts: GenerateOptions): Promise<GenerateR
         inputTokens: res.usage.input_tokens,
         outputTokens: res.usage.output_tokens,
       },
-      warnings: validatePlan(res.parsed_output, context),
+      warnings,
     };
   } catch (err) {
     return fallbackResult(
@@ -182,6 +219,39 @@ function ruleFor(ctx: CoachContext, exerciseName: string) {
 function isoDowOf(iso: string): number {
   const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
   return d === 0 ? 7 : d;
+}
+
+/**
+ * The subset of warnings worth spending another generation on.
+ *
+ * A group getting no direct work at all, or the same group on back-to-back days. Both are
+ * structural — the week cannot be fixed by nudging a weight — and both are things the
+ * prompt already states as rules, so a plan that trips them has ignored an instruction
+ * rather than made a judgement call.
+ *
+ * Deliberately excludes weight disagreements and budget overruns. Those are frequently
+ * correct: the model is allowed to override progression when the user's own rule says so,
+ * and it says which rule in the note.
+ */
+export function blockingWarnings(warnings: ReadonlyArray<string>): string[] {
+  return warnings.filter(
+    (w) =>
+      /^\[group-frequency\].*(not trained at all|no direct work)/.test(w) ||
+      w.startsWith("[no-consecutive-same-group]"),
+  );
+}
+
+/** The failed checks, as an instruction rather than a note. */
+function renderPreviousFailures(failures: string[] | undefined): string {
+  if (!failures?.length) return "";
+  return (
+    "\n\n## Your previous attempt failed these checks\n" +
+    "You already produced a week for this person and it broke the rules below. They are not" +
+    " suggestions and they are not new information — each one restates a principle you were" +
+    " given above. Produce a week that does not break them. If one genuinely cannot be" +
+    " satisfied, say which and why in the week note rather than failing it silently.\n" +
+    failures.map((f) => `- ${f}`).join("\n")
+  );
 }
 
 export function validatePlan(plan: WeekPlan, ctx: CoachContext): string[] {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validatePlan, type WeekPlan } from "./generate-plan";
+import { blockingWarnings, type WeekPlan, validatePlan } from "./generate-plan";
 import type { CoachContext } from "./types";
 
 /** Minimal context with a library that exercises each movement type. */
@@ -138,5 +138,52 @@ describe("core ordering", () => {
     expect(coreWarnings([
       "Leg Press", "Hanging Leg Raise", "Leg Curl", "Cable Crunch",
     ])).toHaveLength(1);
+  });
+});
+
+describe("blockingWarnings", () => {
+  it("picks out a group getting no work at all", () => {
+    // The real finding from the week that shipped without any biceps work.
+    expect(
+      blockingWarnings([
+        "[group-frequency] Biceps gets no direct work this week.",
+        "[group-frequency] Core gets no direct work this week.",
+      ]),
+    ).toHaveLength(2);
+
+    expect(
+      blockingWarnings(["[group-frequency] Chest is not trained at all this week."]),
+    ).toHaveLength(1);
+  });
+
+  it("picks out back-to-back days on one group", () => {
+    expect(
+      blockingWarnings([
+        "[no-consecutive-same-group] Legs were trained on 12-08 and 12-09, back to back.",
+      ]),
+    ).toHaveLength(1);
+  });
+
+  // "Trained once, twice is the target" is a judgement call in a short week, not a rule
+  // broken — spending a second generation on it would retry most plans.
+  it("leaves a once-instead-of-twice finding alone", () => {
+    expect(
+      blockingWarnings(["[group-frequency] Chest is trained once this week. Twice is the target."]),
+    ).toEqual([]);
+  });
+
+  it("leaves weight and budget disagreements alone", () => {
+    expect(
+      blockingWarnings([
+        "Hack Squat has a 200 lb baseline but the plan says 190.",
+        "Incline Bench (BB): progression says 130 lb, the plan says 125 — overridden by your own rule.",
+        "Upper on Wed reserves no warmup time.",
+        "[weekly-capacity] 30 sets a week. Four muscle groups at the minimum needs 40.",
+      ]),
+    ).toEqual([]);
+  });
+
+  it("returns nothing for a clean plan", () => {
+    expect(blockingWarnings([])).toEqual([]);
   });
 });

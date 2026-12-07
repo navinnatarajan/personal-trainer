@@ -53,12 +53,15 @@ const MIDWEEK = { due: false, daysAway: 4, planExhausted: false, nextSpan: "Mon 
 const render = (
   status: GenerationStatus | null,
   checkin: typeof OVERDUE = OVERDUE,
+  saved: { savedNotes?: string; savedDays?: typeof STANDING | null } = {},
 ) =>
   renderToStaticMarkup(
     React.createElement(PlanScreen, {
       initialStatus: status,
       checkinDow: 7,
       standingDays: STANDING,
+      savedNotes: saved.savedNotes ?? "",
+      savedDays: saved.savedDays ?? null,
       checkin,
       rebuild: null,
     }),
@@ -107,6 +110,44 @@ describe("no plan at all", () => {
     const html = render(null);
     expect(html).not.toContain("closes week");
     expect(html).not.toContain("Not yet");
+  });
+});
+
+/**
+ * The check-in that was destroyed.
+ *
+ * The form held notes in `useState("")` and days from the standing preference, so after
+ * any page load a regenerate submitted an empty note and the default week — and the
+ * action's upsert wrote them over the real check-in. The user lost "PT on Tuesday,
+ * travelling Wednesday, hotel gym Friday" and got a plan that scheduled legs the day after
+ * PT and a session on a travel day.
+ */
+describe("a check-in already on record", () => {
+  const SAVED_NOTES = "PT on Tuesday. Travelling Wednesday, hotel gym Friday.";
+  const SAVED_DAYS = [
+    { dow: 1, canTrain: true, durationMin: 45 },
+    { dow: 2, canTrain: false, durationMin: 45 },
+    { dow: 3, canTrain: true, durationMin: 45 },
+    { dow: 4, canTrain: false, durationMin: 30 },
+    { dow: 5, canTrain: true, durationMin: 45 },
+    { dow: 6, canTrain: false, durationMin: 60 },
+    { dow: 7, canTrain: true, durationMin: 60 },
+  ];
+
+  it("opens the form with the user's own words, not a blank box", () => {
+    const html = render(null, OVERDUE, { savedNotes: SAVED_NOTES });
+    expect(html).toContain("PT on Tuesday");
+  });
+
+  it("opens the day editor on the stored override, not the standing week", () => {
+    const html = render(null, OVERDUE, { savedDays: SAVED_DAYS });
+    // Four training days at 45/45/45/60, not seven at 30/30/30/30/30/60/60.
+    expect(html).toContain("4 days, 195 min total");
+  });
+
+  it("falls back to the standing week when nothing is stored", () => {
+    const html = render(null, OVERDUE);
+    expect(html).toContain("7 days, 270 min total");
   });
 });
 

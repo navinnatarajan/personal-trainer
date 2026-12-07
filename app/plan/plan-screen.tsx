@@ -40,6 +40,8 @@ export function PlanScreen({
   initialStatus,
   checkinDow,
   standingDays,
+  savedNotes,
+  savedDays,
   checkin,
   rebuild,
 }: {
@@ -47,6 +49,17 @@ export function PlanScreen({
   checkinDow: number;
   /** The user's usual week, from day_preferences. Prefills the editor; never written to. */
   standingDays: WeekDayInput[];
+  /**
+   * What the user already said at this check-in, if they have.
+   *
+   * These exist because their absence destroyed one. `notes` was `useState("")` and the
+   * day editor started from the standing preference, so a regenerate after any page load
+   * sent an empty note and the default week — and the action's upsert overwrote the real
+   * check-in with them. The plan then ignored a PT day and a travel day, which looked like
+   * the model failing rather than the input being gone.
+   */
+  savedNotes: string;
+  savedDays: WeekDayInput[] | null;
   /**
    * Whether a check-in is available, and what it would build.
    *
@@ -64,7 +77,7 @@ export function PlanScreen({
   rebuild: RebuildInfo | null;
 }) {
   const [status, setStatus] = useState(initialStatus);
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(savedNotes);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [committed, setCommitted] = useState(false);
@@ -72,7 +85,9 @@ export function PlanScreen({
   // committed week to a check-in: `CheckIn` rendered only when `!status`, so once a plan
   // was active the Plan tab offered nothing but a link back to Lift.
   const [checkingIn, setCheckingIn] = useState(false);
-  const baseline = initialDays(standingDays);
+  // The stored override wins over the standing preference: it is what the user chose for
+  // this particular week, and it is the thing a regenerate must not quietly discard.
+  const baseline = initialDays(savedDays ?? standingDays);
   const [days, setDays] = useState<WeekDayInput[]>(baseline);
   const daysChanged = JSON.stringify(days) !== JSON.stringify(baseline);
 

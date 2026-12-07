@@ -7,38 +7,39 @@ Everything below is committed and pushed; nothing is half-built.
 | | |
 |---|---|
 | Migrations | 24, all applied live |
-| Tests | 358 unit, `tsc`/`eslint` clean. **One integration test is red** — fallback, see below |
+| Tests | 367 unit, `tsc`/`eslint` clean. **One integration test is red** — fallback, see below |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
 ## Read this first
 
-**There is a plan waiting for review.** Week 15, 7–13 Dec, `draft` — *"Four days, two
-cities, one hotel gym — the week still holds together"*. Sessions Mon/Wed/Fri/Sun, 7
-validator warnings. Open /plan and approve or regenerate it.
+**Week 15 is a draft waiting for review**, regenerated 7 Dec after two real bugs were
+fixed. Biceps twice on Friday, every major group at least twice, legs kept clear of the day
+after PT, Saturday left as the travel rest day, zero blocking warnings. The four remaining
+warnings are all Monday's already-performed weights — see DECISIONS, harmless.
 
-It was generated **by hand from a dev machine** to unblock the user, through the same
-`generateWeekPlan` path. The app could not produce it, for reasons now fixed:
+**The two bugs, both worth understanding before touching this flow:**
 
-- **Generation was a detached promise** (`void work.catch(...)`) started by a Server
-  Action, so the platform froze the instance and killed it mid-flight. Measured generation
-  time is **107.5s**; it now runs in `app/api/plan/generate/route.ts` with
-  `maxDuration = 300`.
-- **A dead generation could never be reclaimed.** `reclaimStaleGenerations` was only called
-  when *starting* a new one, so the polling screen counted to 1257 seconds on a row nothing
-  would ever change. `getGenerationStatus` reclaims on read now.
-- **Pressing the button again created a parallel week** for the same span. Guarded in
-  `decidePlanRequest`.
+1. **A regenerate destroyed the check-in it was regenerating from.** `notes` was
+   `useState("")` and the day editor started from `day_preferences`, neither seeded from
+   storage — so after any page load a regenerate submitted an empty note and the standing
+   week, and the upsert wrote them over the real `checkins` row. The user lost "PT on
+   Tuesday, travelling Wednesday, hotel gym Friday". The plan then put legs the day after
+   PT, which looked like the coach failing and was actually the input being gone. Fixed in
+   two places: the client seeds from storage, and the write merges rather than replaces.
+2. **Validation was advisory.** A week shipped with no biceps work while
+   `[group-frequency] Biceps gets no direct work this week` sat in its warnings.
+   `generateWeekPlan` now retries once on a *blocking* warning with the failed checks handed
+   back as an instruction. Weight and budget disagreements are deliberately not retried.
 
-**Hosting note that is not a code problem:** Vercel Hobby caps a function at 60s, and
-generation takes ~108s. If the project is on Hobby, the route handler will be killed too
-and the symptom returns — as a recorded failure now rather than an infinite counter, but
-still a failure. Pro allows the 300s this needs. **Confirm the plan before trusting the
-button.**
+**Still unverified by a human:** the whole flow through the app. Both of the plans that
+exist were generated from a dev machine — the first because generation was being killed on
+serverless, this one to restore the destroyed check-in. **Press the button and watch it.**
 
-**The warnings on week 15 are mostly artefacts** of Monday being prefilled with a session
-already performed: "Hack Squat has a 200 lb baseline but the plan says 190" is Monday's
-actual 190. Worth reading, not worth acting on.
+**Hosting question still open:** Vercel Hobby caps a function at 60s. Generation is 89–108s,
+and a retry doubles it. The route declares `maxDuration = 300`, which needs Pro. On Hobby
+this fails — recorded as a failure now rather than hanging, but still a failure. Confirm the
+plan.
 
 ## Shipped 6 Dec
 

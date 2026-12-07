@@ -1231,3 +1231,81 @@ available because the code is well separated.
 The rule: **work that must outlive a response cannot be started by a Server Action.** It
 belongs in a route handler with an explicit `maxDuration`, or in something queued. "Fire
 and forget" on serverless means "forget".
+
+## A regenerate destroyed the check-in it was regenerating from
+
+**2026-12-07** — Reported as "there's something wrong with this whole generation of plan":
+a week with no biceps at all, then after a regenerate, legs on Wednesday with PT on
+Tuesday.
+
+Neither was the model. The inputs were gone.
+
+`PlanScreen` held `notes` in `useState("")` and built the day editor from
+`day_preferences`, and **neither was ever seeded from the stored check-in**. So after any
+page load the form's state was "no notes, your standing week". Regenerating sent that
+state to `requestPlan`, whose upsert wrote it over the real `checkins` row.
+
+What was lost, verbatim from the row before the overwrite: *"PT on Tuesday, travelling to
+Chicago Wednesday afternoon… limited hotel gym for Friday. Travelling back Saturday so
+taking that a rest day. I trained Monday already so prefill the Monday one with the
+following…"* — plus a 4-day override of Mon/Wed/Fri 45 min and Sun 60. It became
+`"Change from the last version: I need to get biceps in this week"` and all seven standing
+days.
+
+So the coach was never told PT was on Tuesday. Legs on Wednesday was not a violated rule;
+it was a rule applied to information that no longer existed. Same for the session it put on
+his travel day.
+
+The code comment on that line said *"the editor still holds what was chosen"*. It was mine
+and it was false the moment the page reloaded. **A comment asserting an invariant is worth
+nothing next to a test that checks it** — `app/plan/plan-screen.test.tsx` now asserts the
+form opens with the user's own words and the stored override.
+
+Two fixes, because one is not enough for silent data loss:
+
+- **The client seeds from storage.** `/plan` reads the latest `checkins` row and passes
+  `savedNotes` and `savedDays` in; the stored override beats the standing preference.
+- **The write merges.** An empty note or an empty day list no longer overwrites a stored
+  one — an empty submission is far more likely to be state that never loaded than a
+  deliberate erasure. The backstop matters because the failure is invisible and the thing
+  being destroyed is the user's own words.
+
+## Validation was advisory, so the user was the last line of defence
+
+**2026-12-07** — The same report, second half. The first week contained no biceps work.
+`validatePlan` said `[group-frequency] Biceps gets no direct work this week`, the warning
+was stored next to the plan, and the plan shipped.
+
+The loop was open: principles into the prompt, check the output, file the result, hand it
+over. Nothing told the model it had failed, and nothing stopped the week being committed.
+Every piece worked and the whole did nothing.
+
+`generateWeekPlan` now retries **once** when a plan trips a *blocking* warning — a group
+getting no direct work, or the same group on consecutive days — with the failed checks
+handed back as an instruction rather than a note. Both classes are structural and both
+restate a rule already in the prompt, so tripping one is an ignored instruction rather than
+a judgement call.
+
+What is deliberately not retried: weight disagreements and budget overruns.
+`blockingWarnings` excludes them because they are frequently correct — the model is allowed
+to override progression when the user's own stored rule says so, and it names the rule in
+the note. Retrying those would retry nearly every plan.
+
+Bounded to one attempt. Two generations is ~215s against the route's 300s budget, and a
+model that ignores an explicit list of its own violations twice will not be argued into
+compliance by a third. The retry is kept only if it fixes more than it breaks; a retry that
+trips different rules is not an improvement.
+
+**Verified on the restored check-in:** 89s, biceps twice on Friday, every major group at
+least twice, legs kept clear of the day after PT, Saturday left as the travel rest day, and
+zero blocking warnings.
+
+### A smaller thing, noted not fixed
+
+The four remaining warnings on that plan are all Monday's weights — a session the user had
+already performed and asked to have prefilled. `validatePlan` compares every prescribed
+weight against progression and does not know a day has already happened, so it reports
+"Hack Squat has a 200 lb baseline but the plan says 190" about a set that was lifted at
+190. Harmless but noisy, and it cannot be fixed by date alone because the day in question
+is the first day of the week. Worth solving when prefilling a performed session becomes a
+real feature rather than something done through the notes box.
