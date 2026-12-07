@@ -210,6 +210,8 @@ describe("the check-in, with a trained week behind it", () => {
       // A check-in never consults logged sets, which is the fix; passing the real count
       // proves it is ignored rather than merely absent.
       loggedSets: count ?? 0,
+      // Nothing waiting: week 14 is active, not draft or generating.
+      pending: null,
       highestWeekNumber: 14,
       timezone: TZ,
       now: NOW,

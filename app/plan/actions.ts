@@ -93,8 +93,26 @@ export async function requestPlan(
   // Every judgement in one tested place. This block used to make four decisions inline —
   // refuse or not, discard or not, which window, which week number — and two of them were
   // wrong together on live data with nothing able to catch it.
+  // Anything already waiting — a draft to review, or a generation in flight. Read as its
+  // own query rather than inferred from `active`, because neither state is active.
+  const { data: waiting, error: waitingError } = await db
+    .from("week_plans")
+    .select("week_number, status")
+    .eq("user_id", user.id)
+    .in("status", ["draft", "generating"])
+    .order("week_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (waitingError) return { ok: false, error: waitingError.message };
+
   const decision = decidePlanRequest({
     intent,
+    pending: waiting
+      ? {
+          weekNumber: waiting.week_number as number,
+          status: waiting.status as "draft" | "generating",
+        }
+      : null,
     active: active
       ? { weekNumber: active.week_number, startsOn: active.starts_on, endsOn: active.ends_on }
       : null,

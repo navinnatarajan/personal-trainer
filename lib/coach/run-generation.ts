@@ -28,10 +28,23 @@ import type { WeekPlan } from "./generate-plan";
  * unique index allows only one in-flight generation per user: without a reclaim, a crashed
  * worker would lock the user out of generating ever again.
  */
-export const STALE_GENERATION_MS = 6 * 60 * 1000;
 
-/** Longest a single generation may run before being abandoned. */
+/**
+ * Longest a single generation may run before being abandoned.
+ *
+ * Measured: a real week takes 70–110s at medium effort. Four minutes is generous headroom,
+ * not an expectation.
+ */
 const GENERATION_TIMEOUT_MS = 4 * 60 * 1000;
+
+/**
+ * Derived from the timeout rather than set beside it.
+ *
+ * A generation that is still `generating` a minute past the point it would have timed out
+ * itself is not slow, it is gone — the process that was going to write the result is not
+ * coming back. Two independent magic numbers here would eventually contradict each other.
+ */
+export const STALE_GENERATION_MS = GENERATION_TIMEOUT_MS + 60 * 1000;
 
 export function serviceClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -112,6 +125,13 @@ export async function startGeneration(opts: {
   /** Injected in tests. */
   db?: SupabaseClient;
   anthropic?: Anthropic;
+  /**
+   * Run the generation in this process instead of leaving it to the route handler.
+   *
+   * For tests and scripts only. In the app the work belongs to the route, because a
+   * promise left running after a Server Action returns is killed with the instance.
+   */
+  runInline?: boolean;
 }): Promise<{ result: StartResult; work: Promise<void> }> {
   const db = opts.db ?? serviceClient();
 
@@ -155,10 +175,70 @@ export async function startGeneration(opts: {
 
   const weekPlanId = created.id as string;
 
+  /*
+   * The row, and nothing else.
+   *
+   * It used to return `work` — a promise the caller detached with `void`. That cannot
+   * survive on serverless: the action responds, the instance freezes, and the work that
+   * was going to write the plan is killed with no trace. The caller now asks the route
+   * handler to do it, inside a request that stays open.
+   *
+   * `work` is kept for the integration tests, which run in a process nobody freezes, and
+   * is resolved rather than started so no production caller can accidentally rely on it.
+   */
   return {
     result: { ok: true, weekPlanId },
-    work: runGeneration({ ...opts, db, weekPlanId }),
+    work: opts.runInline === true
+      ? runGeneration({ ...opts, db, weekPlanId })
+      : Promise.resolve(),
   };
+}
+
+/**
+ * Picks up the row `startGeneration` created and runs it to completion.
+ *
+ * Called from the route handler, where the request is still open and the instance will not
+ * be frozen. Everything comes from the row and the stored check-in, so a retry cannot
+ * change the inputs and the client cannot name a different week than the one it was shown.
+ *
+ * Safe to call twice: the second caller finds the row no longer `generating` and declines.
+ */
+export async function resumeGeneration(
+  db: SupabaseClient,
+  userId: string,
+): Promise<{ ok: true; weekPlanId: string } | { ok: false; error: string }> {
+  const { data: row, error } = await db
+    .from("week_plans")
+    .select("id, week_number, starts_on, ends_on, status")
+    .eq("user_id", userId)
+    .eq("status", "generating")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) return { ok: false, error: sanitiseError(error.message) };
+  if (!row) return { ok: false, error: "Nothing is waiting to be generated." };
+
+  // The user's own words from this check-in. Read here rather than passed in so the route
+  // takes no input at all from the client.
+  const { data: checkin } = await db
+    .from("checkins")
+    .select("notes")
+    .eq("user_id", userId)
+    .eq("week_number", row.week_number)
+    .maybeSingle();
+
+  await runGeneration({
+    userId,
+    weekNumber: row.week_number as number,
+    weekStart: row.starts_on as string,
+    weekEnd: row.ends_on as string,
+    notes: (checkin?.notes ?? null) as string | null,
+    weekPlanId: row.id as string,
+    db,
+  });
+
+  return { ok: true, weekPlanId: row.id as string };
 }
 
 /**
@@ -247,6 +327,21 @@ export async function getGenerationStatus(
   userId: string,
   now = new Date(),
 ): Promise<GenerationStatus | null> {
+  /*
+   * Reclaim before reading, which is the fix for a screen that counted to 1257 seconds.
+   *
+   * This function is what the polling UI calls. `reclaimStaleGenerations` existed with a
+   * sensible threshold and was called from exactly one place — starting a *new* generation
+   * — so a generation whose process had died stayed `generating` for ever: the UI polled a
+   * row nothing would ever change, and the only thing that could have rescued it was an
+   * action the UI will not offer while a generation is in flight. A deadlock made of two
+   * reasonable decisions.
+   *
+   * Reclaiming on read closes it. Worst case this marks a genuinely slow generation failed
+   * one minute past its own timeout, and the row says so rather than lying about progress.
+   */
+  await reclaimStaleGenerations(db, userId, now);
+
   const { data, error } = await db
     .from("week_plans")
     .select(

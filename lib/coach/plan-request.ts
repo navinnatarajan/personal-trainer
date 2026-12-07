@@ -29,6 +29,16 @@ export interface PlanRequestInput {
   active: { weekNumber: number; startsOn: string; endsOn: string } | null;
   /** Sets logged against the active plan. Only consulted for a rebuild. */
   loggedSets: number;
+  /**
+   * A plan already waiting to be reviewed or still generating, if there is one.
+   *
+   * Checked because it happened: a generation died silently, the user pressed the button
+   * again, and a second week was created for the identical span — week 15 as a draft and
+   * week 16 generating, both covering 7–13 Dec. The screen then showed the newer, emptier
+   * one and the finished plan was invisible. The UI guards this by rendering a review
+   * screen instead of a check-in, but a guard that only exists in the UI is not a guard.
+   */
+  pending: { weekNumber: number; status: "draft" | "generating" } | null;
   /** The highest week number on record, so the next one can follow it. */
   highestWeekNumber: number;
   timezone: string;
@@ -46,8 +56,19 @@ export type PlanRequestDecision =
     };
 
 export function decidePlanRequest(input: PlanRequestInput): PlanRequestDecision {
-  const { intent, active, loggedSets, highestWeekNumber, timezone } = input;
+  const { intent, active, loggedSets, highestWeekNumber, timezone, pending } = input;
   const now = input.now ?? new Date();
+
+  // Before anything else: never create a second plan alongside one that is already waiting.
+  if (pending) {
+    return {
+      kind: "refuse",
+      reason:
+        pending.status === "draft"
+          ? `Week ${pending.weekNumber} is already built and waiting for you to review it. Approve it or discard it first.`
+          : `Week ${pending.weekNumber} is still being built. Give it a minute, or reload if it has been longer than that.`,
+    };
+  }
 
   // A rebuild replaces the plan for the week you are in, so logged work is exactly what it
   // must not throw away. Refusing is right here, and the message points at the way out.

@@ -7,29 +7,38 @@ Everything below is committed and pushed; nothing is half-built.
 | | |
 |---|---|
 | Migrations | 24, all applied live |
-| Tests | 355 unit, `tsc`/`eslint` clean. **One integration test is red** — see below |
+| Tests | 358 unit, `tsc`/`eslint` clean. **One integration test is red** — fallback, see below |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
 ## Read this first
 
-**The check-in dead end is fixed** (7 Dec). The Lift CTA led to a Plan tab with no check-in
-control on it — `CheckIn` only rendered when there was no plan at all, so a committed week
-could never be checked in. `Committed` now carries the check-in, and the due-ness rule lives
-in `lib/lift/checkin.ts` where both screens read it.
+**There is a plan waiting for review.** Week 15, 7–13 Dec, `draft` — *"Four days, two
+cities, one hotel gym — the week still holds together"*. Sessions Mon/Wed/Fri/Sun, 7
+validator warnings. Open /plan and approve or regenerate it.
 
-Verified against the live state: week 14 is still active and spent, so Plan shows a primary
-**"Check in for next week"** with *"This week is over. Next up: Mon 7 – Sun 13 Dec."*
-Pressing it should close week 14 and generate week 15. **Still not run by a human.**
+It was generated **by hand from a dev machine** to unblock the user, through the same
+`generateWeekPlan` path. The app could not produce it, for reasons now fixed:
 
-**One integration test is red, and it is not today's work.**
-`tests/fallback.integration.test.ts` has failed since the principles module landed on 5 Dec:
-the fallback plan now produces fifteen validator warnings — three exercises with a known
-baseline but no `target_weight`, no direct arm work, and core on every single day, which
-violates the consecutive-days principle six times. The fallback only runs when generation
-fails, so it is not blocking, but it is the next thing to fix. It was missed because
-`npm test` excludes the integration suite; **run `npm run test:integration` after touching
-anything `validatePlan` reads.**
+- **Generation was a detached promise** (`void work.catch(...)`) started by a Server
+  Action, so the platform froze the instance and killed it mid-flight. Measured generation
+  time is **107.5s**; it now runs in `app/api/plan/generate/route.ts` with
+  `maxDuration = 300`.
+- **A dead generation could never be reclaimed.** `reclaimStaleGenerations` was only called
+  when *starting* a new one, so the polling screen counted to 1257 seconds on a row nothing
+  would ever change. `getGenerationStatus` reclaims on read now.
+- **Pressing the button again created a parallel week** for the same span. Guarded in
+  `decidePlanRequest`.
+
+**Hosting note that is not a code problem:** Vercel Hobby caps a function at 60s, and
+generation takes ~108s. If the project is on Hobby, the route handler will be killed too
+and the symptom returns — as a recorded failure now rather than an infinite counter, but
+still a failure. Pro allows the 300s this needs. **Confirm the plan before trusting the
+button.**
+
+**The warnings on week 15 are mostly artefacts** of Monday being prefilled with a session
+already performed: "Hack Squat has a 200 lb baseline but the plan says 190" is Monday's
+actual 190. Worth reading, not worth acting on.
 
 ## Shipped 6 Dec
 

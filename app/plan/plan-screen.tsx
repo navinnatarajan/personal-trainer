@@ -95,18 +95,54 @@ export function PlanScreen({
     return () => clearInterval(id);
   }, [generating, poll]);
 
-  function generate() {
+  /**
+   * Creates the row, then asks the route handler to do the work.
+   *
+   * The second half is the part that was missing. The action used to leave the generation
+   * running as a detached promise, which the platform kills the moment the action
+   * responds — so the row stayed `generating` and this screen counted upwards for
+   * twenty-one minutes on a job that takes under two.
+   *
+   * The fetch is deliberately not awaited before polling starts: the user should see
+   * progress immediately, and the route keeps running server-side even if they navigate
+   * away. Its eventual answer is only used to surface an error the row could not record.
+   */
+  function drive(intent: PlanIntent) {
     setError(null);
     startTransition(async () => {
-      // A check-in: it ends the week you are in and asks for the next one. Never blocked
-      // by logged work, which is the normal state of a week that is finishing.
-      const res = await requestPlan(notes, days, "checkin");
+      const res = await requestPlan(notes, days, intent);
       if (!res.ok) {
         setError(res.error ?? "Could not start generating.");
         return;
       }
+
+      void fetch("/api/plan/generate", { method: "POST" })
+        .then(async (r) => {
+          if (!r.ok) {
+            const body = await r.json().catch(() => ({}));
+            // Only surface it if the row itself did not already record a failure, which it
+            // does for everything that goes wrong inside generation.
+            const latest = await planStatus();
+            if (latest?.status === "generating" || latest === null) {
+              setError(body.error ?? "Generation stopped unexpectedly. Try again.");
+            }
+          }
+          await poll();
+        })
+        .catch(async () => {
+          // A dropped connection says nothing about the server, which is still working.
+          // Polling is the authority.
+          await poll();
+        });
+
       await poll();
     });
+  }
+
+  function generate() {
+    // A check-in: it ends the week you are in and asks for the next one. Never blocked by
+    // logged work, which is the normal state of a week that is finishing.
+    drive("checkin");
   }
 
   function commit() {
@@ -133,16 +169,8 @@ export function PlanScreen({
    * someone later makes the no-op an error.
    */
   function rebuildWeek() {
-    setError(null);
-    startTransition(async () => {
-      const res = await requestPlan(notes, days, "rebuild");
-      if (!res.ok) {
-        setError(res.error ?? "Could not start rebuilding.");
-        return;
-      }
-      setStatus(null);
-      await poll();
-    });
+    setStatus(null);
+    drive("rebuild");
   }
 
   function discard(
@@ -171,6 +199,10 @@ export function PlanScreen({
           setError(again.error ?? "Could not start generating.");
           return;
         }
+        // Same two-step as `drive`: the row exists, now something has to do the work.
+        void fetch("/api/plan/generate", { method: "POST" })
+          .then(() => poll())
+          .catch(() => poll());
         await poll();
       }
     });
