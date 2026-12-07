@@ -76,7 +76,7 @@ export async function assembleCoachContext(
   const windowWeeks = opts.windowWeeks ?? WINDOW_WEEKS;
 
   // Fetched together; they are independent and the round trips add up on a phone.
-  const [profileRes, dayPrefRes, activityLogRes, exerciseRes, sessionRes, bodyRes, weekRes, activityRes, checkinRes] =
+  const [profileRes, dayPrefRes, activityLogRes, exerciseRes, sessionRes, bodyRes, weekRes, activityRes, skippedRes, checkinRes] =
     await Promise.all([
       db
         .from("profiles")
@@ -130,6 +130,16 @@ export async function assembleCoachContext(
 
       db.from("user_activities").select("name, dows, intensity").eq("user_id", userId),
 
+      // Days the user deliberately skipped. Without these every unperformed day looks the
+      // same, and "I decided not to" and "I keep failing to" call for opposite responses.
+      db
+        .from("planned_sessions")
+        .select("date, session_name, skip_reason")
+        .eq("user_id", userId)
+        .not("skipped_at", "is", null)
+        .order("date", { ascending: false })
+        .limit(20),
+
       db
         .from("checkins")
         .select("week_number, user_constraints, ai_summary")
@@ -138,7 +148,7 @@ export async function assembleCoachContext(
         .limit(windowWeeks),
     ]);
 
-  for (const res of [profileRes, dayPrefRes, exerciseRes, sessionRes, bodyRes, weekRes, activityRes, checkinRes]) {
+  for (const res of [profileRes, dayPrefRes, exerciseRes, sessionRes, bodyRes, weekRes, activityRes, skippedRes, checkinRes]) {
     if (res.error) throw res.error;
   }
 
@@ -398,6 +408,15 @@ export async function assembleCoachContext(
 
   return {
     exerciseSessions,
+    skippedDays: ((skippedRes.data ?? []) as Array<{
+      date: string;
+      session_name: string | null;
+      skip_reason: string | null;
+    }>).map((d) => ({
+      date: d.date,
+      name: d.session_name ?? "session",
+      reason: d.skip_reason,
+    })),
     loggedActivity: ((activityLogRes.data ?? []) as Array<{
       date: string;
       kind: string;

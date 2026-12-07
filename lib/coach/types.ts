@@ -243,6 +243,14 @@ export interface CoachContext {
   observed: ObservedBehaviour;
   episodic: EpisodicMemory;
   /**
+   * Days the user deliberately skipped, most recent first.
+   *
+   * The distinction this carries is the reason it exists: a skip is a decision to respect,
+   * a repeatedly missed day is a day to stop scheduling. Both look identical as an absence,
+   * and treating the first as the second is how a coach starts arguing with its user.
+   */
+  skippedDays: Array<{ date: string; name: string; reason: string | null }>;
+  /**
    * Activity logged outside the gym, most recent first.
    *
    * The reason this exists: the stored correction rule "never schedule leg press the day

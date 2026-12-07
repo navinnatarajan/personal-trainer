@@ -15,6 +15,7 @@ function context(): CoachContext {
   return {
     exerciseSessions: [],
   loggedActivity: [],
+  skippedDays: [],
     identity: { sex: null, heightIn: null, birthYear: null },
     environment: { gymType: null, equipment: [], gymName: null },
     preferences: {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 
 import { commitPlan, discardDraft, planStatus, requestPlan } from "./actions";
-import type { WeekDayInput } from "./actions";
+import type { PlanIntent, WeekDayInput } from "./actions";
 import type { GenerationStatus } from "@/lib/coach/run-generation";
 import type { RebuildInfo } from "./actions";
 import { SessionCard, type SessionSummary } from "@/components/session-card";
@@ -79,7 +79,9 @@ export function PlanScreen({
   function generate() {
     setError(null);
     startTransition(async () => {
-      const res = await requestPlan(notes, days);
+      // A check-in: it ends the week you are in and asks for the next one. Never blocked
+      // by logged work, which is the normal state of a week that is finishing.
+      const res = await requestPlan(notes, days, "checkin");
       if (!res.ok) {
         setError(res.error ?? "Could not start generating.");
         return;
@@ -102,7 +104,33 @@ export function PlanScreen({
     });
   }
 
-  function discard(regenerate: boolean, correction?: string) {
+  /**
+   * Rebuild the week that is already live.
+   *
+   * Deliberately not routed through `discard`: that calls `discardDraft`, which only
+   * deletes rows with status `draft` or `failed`, so on a committed week it matched
+   * nothing and returned ok — a silent no-op that happened to work because `requestPlan`
+   * discards the old rows itself. Relying on that is the kind of thing that breaks when
+   * someone later makes the no-op an error.
+   */
+  function rebuildWeek() {
+    setError(null);
+    startTransition(async () => {
+      const res = await requestPlan(notes, days, "rebuild");
+      if (!res.ok) {
+        setError(res.error ?? "Could not start rebuilding.");
+        return;
+      }
+      setStatus(null);
+      await poll();
+    });
+  }
+
+  function discard(
+    regenerate: boolean,
+    correction?: string,
+    intent: PlanIntent = "checkin",
+  ) {
     if (!status) return;
     setError(null);
     startTransition(async () => {
@@ -119,7 +147,7 @@ export function PlanScreen({
         // Days passed here too: a regenerate is the same week re-planned, and the editor
         // still holds what was chosen. Omitting them would leave the stored override and
         // the screen free to disagree.
-        const again = await requestPlan(withCorrection, days);
+        const again = await requestPlan(withCorrection, days, intent);
         if (!again.ok) {
           setError(again.error ?? "Could not start generating.");
           return;
@@ -144,7 +172,14 @@ export function PlanScreen({
 
       <div className="mt-6 flex flex-col gap-5">
         {(status?.status === "active" || committed) && status?.plan && (
-          <Committed status={status} rebuild={rebuild} onRebuild={() => discard(false)} />
+          <Committed
+            status={status}
+            rebuild={rebuild}
+            // Rebuild means *this* week. Without the intent it dropped the user back on
+            // the check-in screen, where pressing the only button there planned next week
+            // instead — silently, and looking like it had worked.
+            onRebuild={rebuildWeek}
+          />
         )}
 
         {!status && (

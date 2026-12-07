@@ -3,13 +3,13 @@
 import { getUser, createClient } from "@/lib/supabase/server";
 import {
   getGenerationStatus,
-  planWindow,
   serviceClient,
   startGeneration,
   toPlanChanges,
   type GenerationStatus,
 } from "@/lib/coach/run-generation";
 import { applyPlanOverlay, type PlanSession } from "@/lib/coach/plan-overlay";
+import { decidePlanRequest, type PlanIntent } from "@/lib/coach/plan-request";
 import type { ExerciseOption } from "@/app/session/[date]/actions";
 
 /**
@@ -31,6 +31,8 @@ export interface ActionResult {
  * result to `week_plans` where the client discovers it by polling. Awaiting it would
  * reintroduce the 70-second request this design exists to avoid.
  */
+export type { PlanIntent };
+
 /** A day as the check-in form submits it. */
 export interface WeekDayInput {
   dow: number;
@@ -38,9 +40,23 @@ export interface WeekDayInput {
   durationMin: number | null;
 }
 
+/**
+ * Why there are two intents.
+ *
+ * These were one path, and conflating them is what broke the check-in. A **rebuild**
+ * replaces the plan for the week you are in, and must refuse once there is logged work to
+ * throw away. A **check-in** ends the week you are in and asks for the next one, and must
+ * never be blocked by logged work — logged work is the normal state of a week that is
+ * finishing.
+ *
+ * Proven on live data: on Sunday 6 Dec, with 15 sets logged against the active 3–6 Dec
+ * plan, the single path refused outright. The check-in was unreachable on precisely the
+ * day it was due.
+ */
 export async function requestPlan(
   notes: string,
   days?: WeekDayInput[],
+  intent: PlanIntent = "checkin",
 ): Promise<ActionResult> {
   const user = await getUser();
   if (!user) return { ok: false, error: "You are not signed in." };
@@ -73,31 +89,44 @@ export async function requestPlan(
     .maybeSingle();
 
   if (activeError) return { ok: false, error: activeError.message };
-  if (active) {
-    const logged = await loggedSetsForPlan(db, user.id, active.id);
-    if (logged > 0) {
+
+  // Every judgement in one tested place. This block used to make four decisions inline —
+  // refuse or not, discard or not, which window, which week number — and two of them were
+  // wrong together on live data with nothing able to catch it.
+  const decision = decidePlanRequest({
+    intent,
+    active: active
+      ? { weekNumber: active.week_number, startsOn: active.starts_on, endsOn: active.ends_on }
+      : null,
+    loggedSets:
+      active && intent === "rebuild" ? await loggedSetsForPlan(db, user.id, active.id) : 0,
+    highestWeekNumber: await highestWeekNumber(db, user.id),
+    timezone: profile.timezone ?? "UTC",
+  });
+
+  if (decision.kind === "refuse") return { ok: false, error: decision.reason };
+
+  if (active && decision.outgoing === "close") {
+    const { error: closeError } = await db
+      .from("week_plans")
+      .update({ status: "completed" })
+      .eq("id", active.id)
+      .eq("user_id", user.id);
+    if (closeError) {
       return {
         ok: false,
-        error:
-          `Week ${active.week_number} already has ${logged} logged set${logged === 1 ? "" : "s"}.` +
-          ` Rebuilding would throw that away — adjust the rest of the week instead.`,
+        error: `Could not close week ${active.week_number}: ${closeError.message}`,
       };
     }
-    // Untrained: clear it so the new plan is the only active one.
+  }
+
+  if (active && decision.outgoing === "discard") {
     const discardError = await discardPlanRows(db, user.id, active.id);
     if (discardError) return { ok: false, error: discardError };
   }
 
-  // Replanning a week already under way covers today to that week's end, not the
-  // following Monday — otherwise rebuilding on a Wednesday deletes the current plan and
-  // schedules from next week, leaving the remaining days with nothing in them.
-  const window = planWindow(
-    profile.timezone ?? "UTC",
-    active ? { startsOn: active.starts_on, endsOn: active.ends_on } : null,
-  );
-
-  // A replanned week keeps its number: it is the same week, re-planned.
-  const weekNumber = active ? active.week_number : await nextWeekNumber(db, user.id);
+  const window = decision.window;
+  const weekNumber = decision.weekNumber;
 
   // Record the check-in before generating, so what was asked for survives independently
   // of what the model produced. This writes to `checkins` and nothing else — in
@@ -328,7 +357,13 @@ export async function discardDraft(weekPlanId: string): Promise<ActionResult> {
 }
 
 /** Week numbers continue from the user's history rather than restarting at 1. */
-async function nextWeekNumber(
+/**
+ * The highest week number on record.
+ *
+ * Returns the highest, not the next: `decidePlanRequest` adds the one, and having both
+ * increment would skip a week number on every check-in.
+ */
+async function highestWeekNumber(
   db: ReturnType<typeof serviceClient>,
   userId: string,
 ): Promise<number> {
@@ -340,7 +375,7 @@ async function nextWeekNumber(
     .limit(1)
     .maybeSingle();
 
-  if (data?.week_number) return data.week_number + 1;
+  if (data?.week_number) return data.week_number;
 
   // No plans yet: continue from the imported history rather than calling it week 1.
   const { data: sessions } = await db
@@ -351,10 +386,10 @@ async function nextWeekNumber(
     .limit(1)
     .maybeSingle();
 
-  if (!sessions?.date) return 1;
+  if (!sessions?.date) return 0;
   const first = new Date(`${sessions.date}T00:00:00Z`).getTime();
   const weeks = Math.floor((Date.now() - first) / (7 * 86_400_000));
-  return Math.max(1, weeks + 1);
+  return Math.max(0, weeks);
 }
 
 /** How many sets have been logged against sessions belonging to a plan. */

@@ -140,3 +140,51 @@ describe("planWindow", () => {
     expect(w.days).toBe(5);
   });
 });
+
+describe("planWindow, checking in versus rebuilding", () => {
+  // The exact live failure: Sunday 6 Dec, active plan 3-6 Dec, check-in due that day.
+  const sunday = new Date("2026-12-06T18:00:00Z");
+  const active = { startsOn: "2026-12-03", endsOn: "2026-12-06" };
+
+  it("plans the next full week on a check-in, not the day that is left", () => {
+    const w = planWindow("America/New_York", active, sunday, "checkin");
+    expect(w).toEqual({
+      start: "2026-12-07",
+      end: "2026-12-13",
+      partial: false,
+      days: 7,
+    });
+  });
+
+  it("still keeps the current week's end on a rebuild", () => {
+    const w = planWindow("America/New_York", active, sunday, "rebuild");
+    expect(w).toEqual({
+      start: "2026-12-06",
+      end: "2026-12-06",
+      partial: true,
+      days: 1,
+    });
+  });
+
+  // The regression this guards: a check-in on the last day of a plan used to collapse to
+  // a one-day week, because the only window logic was the mid-week rebuild path.
+  it("never returns a partial week for a check-in, whatever the active plan says", () => {
+    for (const ends of ["2026-12-06", "2026-12-09", "2026-12-20"]) {
+      const w = planWindow(
+        "America/New_York",
+        { startsOn: "2026-12-03", endsOn: ends },
+        sunday,
+        "checkin",
+      );
+      expect(w.days, ends).toBe(7);
+      expect(w.partial, ends).toBe(false);
+      expect(w.start, ends).toBe("2026-12-07");
+    }
+  });
+
+  it("defaults to rebuild, so existing callers are unchanged", () => {
+    expect(planWindow("America/New_York", active, sunday)).toEqual(
+      planWindow("America/New_York", active, sunday, "rebuild"),
+    );
+  });
+});

@@ -23,6 +23,8 @@ const planned = (
   id: `p-${date}`,
   name,
   headline: "",
+  skippedAt: null,
+  skipReason: null,
   budget: 30,
   warmupMin: 5,
   isRest,
@@ -219,5 +221,72 @@ describe("groupLabel", () => {
 
   it("is empty for nothing", () => {
     expect(groupLabel({})).toBe("");
+  });
+});
+
+describe("a day skipped on purpose", () => {
+  const skip = (d: PlannedDay & { date: string }) => ({
+    ...d,
+    skippedAt: "2026-12-06T18:00:00Z",
+    skipReason: "travelling",
+  });
+
+  it("reads as skipped, not as missed, once the day has passed", () => {
+    const week = buildWeek({
+      anchorDate: "2026-12-07",
+      checkinDow: 7,
+      today: "2026-12-10",
+      planned: [skip(planned("2026-12-08", "Lower"))],
+      actual: [],
+    });
+    expect(week.find((c) => c.date === "2026-12-08")!.state).toBe("skipped");
+  });
+
+  // Checked before the past/future split: a day skipped in advance is still skipped, and
+  // reading it as "planned" would keep offering a session already declined.
+  it("reads as skipped before the day arrives too", () => {
+    const week = buildWeek({
+      anchorDate: "2026-12-07",
+      checkinDow: 7,
+      today: "2026-12-07",
+      planned: [skip(planned("2026-12-09", "Lower"))],
+      actual: [],
+    });
+    expect(week.find((c) => c.date === "2026-12-09")!.state).toBe("skipped");
+  });
+
+  // A skip cannot win over work that actually happened. The database refuses to skip a day
+  // with logged sets, but if both ever coexist the performed session is the truth.
+  it("loses to a session that was actually logged", () => {
+    const week = buildWeek({
+      anchorDate: "2026-12-07",
+      checkinDow: 7,
+      today: "2026-12-10",
+      planned: [skip(planned("2026-12-08", "Lower"))],
+      actual: [
+        {
+          date: "2026-12-08",
+          name: "Lower",
+          status: "completed",
+          sets: 9,
+          minutes: 34,
+          attendanceOnly: false,
+          unplanned: false,
+          representative: true,
+        } as ActualDay & { date: string },
+      ],
+    });
+    expect(week.find((c) => c.date === "2026-12-08")!.state).toBe("done");
+  });
+
+  it("leaves a rest day as rest even if something skipped it", () => {
+    const week = buildWeek({
+      anchorDate: "2026-12-07",
+      checkinDow: 7,
+      today: "2026-12-10",
+      planned: [skip(planned("2026-12-08", "Rest", {}, true))],
+      actual: [],
+    });
+    expect(week.find((c) => c.date === "2026-12-08")!.state).toBe("rest");
   });
 });

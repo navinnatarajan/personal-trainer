@@ -11,6 +11,7 @@ export type DayState =
   | "done"            // a session with logged sets
   | "logged_no_sets"  // it happened, the numbers did not survive
   | "planned"         // prescribed, not yet done
+  | "skipped"         // prescribed, and deliberately not done
   | "missed"          // prescribed, in the past, never done
   | "rest"            // a deliberate rest day
   | "free";           // nothing prescribed and nothing logged
@@ -29,6 +30,14 @@ export interface PlannedExercise {
 export interface PlannedDay {
   id: string;
   name: string;
+  /**
+   * Set when the user deliberately skipped this day.
+   *
+   * Distinct from `missed`, and the distinction is the point: a skip is a decision, a miss
+   * is a day that cannot be relied on. The two call for opposite responses from the coach.
+   */
+  skippedAt: string | null;
+  skipReason: string | null;
   headline: string;
   budget: number;
   warmupMin: number | null;
@@ -86,6 +95,9 @@ function stateOf(planned: PlannedDay | null, actual: ActualDay | null, past: boo
     return "done";
   }
   if (planned?.isRest) return "rest";
+  // Before the past check, deliberately: a day skipped in advance is still skipped, and
+  // reading it as "planned" would keep offering a session the user has already declined.
+  if (planned?.skippedAt) return "skipped";
   if (planned) return past ? "missed" : "planned";
   return "free";
 }

@@ -1,4 +1,4 @@
-# Pick up here — 2026-12-05
+# Pick up here — 2026-12-06
 
 Everything below is committed and pushed; nothing is half-built.
 
@@ -6,10 +6,104 @@ Everything below is committed and pushed; nothing is half-built.
 
 | | |
 |---|---|
-| Migrations | 23, all applied live |
-| Tests | 315 unit + 18 live-render assertions; `tsc` and `eslint` clean |
+| Migrations | 24, all applied live |
+| Tests | 334 unit + 25 integration assertions; `tsc` and `eslint` clean |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
+
+## Read this first — the check-in is fixed, and untested by a human
+
+The check-in was broken and is now fixed, but **nobody has pressed the button yet**. That
+is the first thing to do.
+
+What was wrong, on live data: week 14 was active (3–6 Dec) with 15 logged sets, and
+`requestPlan` refused with *"Rebuilding would throw that away"* — on the day the check-in
+was due. Behind that, the window would have been a **one-day week**. Both are fixed and
+both are covered by tests using those exact numbers.
+
+**State left behind deliberately:** week 14 is still `active`, nothing is skipped, and
+`checkins` is empty. The fix was not applied to his data — pressing "Build my week" on
+/plan is what exercises it, and it should close week 14 and plan 7–13 Dec as week 15.
+
+**What to watch when he runs it:**
+
+1. The day editor appears, prefilled from his usual week (all 7 days, 30/30/30/30/30/60/60).
+2. It closes week 14 rather than refusing. Check `week_plans`: 14 should become
+   `completed`, 15 appears as `draft`.
+3. The generated week covers **7–13 Dec**, seven days — not one.
+4. `checkins` gains one row for week 15, and `day_preferences` is **unchanged**.
+5. Sunday 6 Dec can be skipped from Lift ("Skip this day" on the detail card) and the next
+   plan's prompt should mention it was deliberate.
+
+If generation itself fails, that is a different problem from the one fixed tonight — read
+`week_plans.generation_error`, which is recorded rather than swallowed.
+
+## Shipped 6 Dec
+
+**The check-in flow, fixed** (`0024`). Two stacked bugs, both from one cause: a single code
+path served "rebuild this week" and "check in for next week", which want opposite things
+from the same inputs. The judgement moved out of the Server Action into
+`lib/coach/plan-request.ts` as a pure function tested with the live numbers — it was wrong
+in two ways at once precisely because it lived somewhere no test could reach. See DECISIONS.
+
+**Skipping a day.** `skip_planned_session` / `unskip_planned_session`, a control on the Lift
+detail card, a `skipped` day state, and the skip plus its reason rendered into the coach
+prompt as a decision rather than a failure. The RPC refuses a day that already has logged
+sets. A deliberate skip and a day that keeps being missed are opposite signals, and the app
+could not tell them apart.
+
+**A global exercise library, and a new user can get one** (`0022`). This was the blocker
+under all three December questions: no code path gave a new user any exercises, so the
+coach prompt's library block rendered empty while still telling the model to use those
+names exactly. `exercise_library` holds 61 movements, global and migration-only;
+`seed_exercise_library()` copies them for the caller and declines if they already have a
+library. Onboarding calls it **before** the exclusions step, which was itself silently
+broken for new users — exclusions are an UPDATE matched on name, so with no rows every
+"won't do" they ticked was discarded.
+
+Proven end to end against the live database with a throwaway user, which is the exact path
+a new person takes: 0 exercises, sign in, RPC returns 61, second call returns 0, none of
+the existing user's rows visible, user deleted and the rows cascaded. The existing
+library stayed at 37 throughout.
+
+**Review is outcomes then behaviours.** Strength and composition first, consistency and
+nutrition after. Weight sits beside body fat. Frequency against target is a bar per muscle
+group with the target as a tick, replacing eight near-identical sentences — and it is no
+longer called "your principles", because the targets are the app's.
+
+**The tab lag was a missing `loading.tsx`.** Measured: `/review` spends 283 ms in the
+database, which is not slow — but with no loading boundary App Router blocks on the server
+render, so a tap looked like nothing happening. Every route has a skeleton now. The
+remaining win is `/review` calling `assembleCoachContext` for four of the nine queries it
+runs; see DECISIONS.
+
+**Review's strength cards are visual.** Each names its lift, shows the change since the
+first logged session, and charts every top set with the all-time best as a dashed line.
+`42 sets · stalest 16d` is gone. The three verdicts moved from a stack at the top to the
+foot of the section each answers.
+
+Worth knowing before reading your own screen: start-to-now is **−5** on Lat Pulldown and
+**0** on Incline Bench, because the first logged session is where the spreadsheet import
+begins — mid-journey, three weeks before the injury. Both lifts were rebuilt from a layoff
+and are 10–15 lb off their best. That is why the peak and the series are on the card.
+
+**Weekly constraints are a real input** (`0023`). Days and session lengths are captured at
+the check-in, prefilled from `day_preferences` and editable for the week only. Verified
+live: an override of two 40-minute days drops `sessionsPerWeek` from 4 to 2, recomputes
+capacity to 30 sets, tells the model the days are this week's and not a habit change, and
+leaves `day_preferences` byte-identical. A different week number is unaffected, and an
+override with no days asks for a rest week explicitly.
+
+**Plan lost its duplicate.** The week note is on Lift, collapsed under the hero card, and
+the committed state no longer repeats the session list. The draft review still shows the
+full plan, because that is where a week gets approved.
+
+**The tab bar is tappable.** 56px targets and `env(safe-area-inset-bottom)` padding, with
+`viewportFit: "cover"` so the inset resolves at all. Needs his eyes on a real phone.
+
+**Glutes exists as a muscle group** with 7 movements, and is checked as a secondary group.
+The checkers now take `availableGroups` so a gap the user has no movement for is not
+reported as a planning failure.
 
 ## Shipped 5 Dec
 
@@ -75,61 +169,6 @@ Both are generated from the live database, which caught four structural bugs tha
 the source did not: fabricated weekday labels, a seven-column grid on a four-day week, an
 unplanned session invisible to a plan-scoped query, and a chip whose radio had no card.
 
-## Shipped 6 Dec
-
-**A global exercise library, and a new user can get one** (`0022`). This was the blocker
-under all three December questions: no code path gave a new user any exercises, so the
-coach prompt's library block rendered empty while still telling the model to use those
-names exactly. `exercise_library` holds 61 movements, global and migration-only;
-`seed_exercise_library()` copies them for the caller and declines if they already have a
-library. Onboarding calls it **before** the exclusions step, which was itself silently
-broken for new users — exclusions are an UPDATE matched on name, so with no rows every
-"won't do" they ticked was discarded.
-
-Proven end to end against the live database with a throwaway user, which is the exact path
-a new person takes: 0 exercises, sign in, RPC returns 61, second call returns 0, none of
-the existing user's rows visible, user deleted and the rows cascaded. The existing
-library stayed at 37 throughout.
-
-**Review is outcomes then behaviours.** Strength and composition first, consistency and
-nutrition after. Weight sits beside body fat. Frequency against target is a bar per muscle
-group with the target as a tick, replacing eight near-identical sentences — and it is no
-longer called "your principles", because the targets are the app's.
-
-**The tab lag was a missing `loading.tsx`.** Measured: `/review` spends 283 ms in the
-database, which is not slow — but with no loading boundary App Router blocks on the server
-render, so a tap looked like nothing happening. Every route has a skeleton now. The
-remaining win is `/review` calling `assembleCoachContext` for four of the nine queries it
-runs; see DECISIONS.
-
-**Review's strength cards are visual.** Each names its lift, shows the change since the
-first logged session, and charts every top set with the all-time best as a dashed line.
-`42 sets · stalest 16d` is gone. The three verdicts moved from a stack at the top to the
-foot of the section each answers.
-
-Worth knowing before reading your own screen: start-to-now is **−5** on Lat Pulldown and
-**0** on Incline Bench, because the first logged session is where the spreadsheet import
-begins — mid-journey, three weeks before the injury. Both lifts were rebuilt from a layoff
-and are 10–15 lb off their best. That is why the peak and the series are on the card.
-
-**Weekly constraints are a real input** (`0023`). Days and session lengths are captured at
-the check-in, prefilled from `day_preferences` and editable for the week only. Verified
-live: an override of two 40-minute days drops `sessionsPerWeek` from 4 to 2, recomputes
-capacity to 30 sets, tells the model the days are this week's and not a habit change, and
-leaves `day_preferences` byte-identical. A different week number is unaffected, and an
-override with no days asks for a rest week explicitly.
-
-**Plan lost its duplicate.** The week note is on Lift, collapsed under the hero card, and
-the committed state no longer repeats the session list. The draft review still shows the
-full plan, because that is where a week gets approved.
-
-**The tab bar is tappable.** 56px targets and `env(safe-area-inset-bottom)` padding, with
-`viewportFit: "cover"` so the inset resolves at all. Needs his eyes on a real phone.
-
-**Glutes exists as a muscle group** with 7 movements, and is checked as a secondary group.
-The checkers now take `availableGroups` so a gap the user has no movement for is not
-reported as a planning failure.
-
 ## Open design questions, analysed
 
 `docs/PLAN-lockins-goals-and-navigation.md` — the Plan tab's redundancy, lock-in periods,
@@ -141,19 +180,19 @@ real prompt against an empty library.
 
 ## Next, in order
 
-1. **His check-in run on 6 Dec**, with the new day editor and a travel week. Feedback from
-   that comes first.
-2. **A second user onboarded.** The library path is built and proven end to end; what is
-   untested is a real person going through onboarding and a first plan with no history, where
-   every lift is `establish_baseline`.
-3. **`Glutes` promoted by goal.** The `glute_focus` goal plus goal-dependent tiering, so a
+1. **Run the check-in.** See "Read this first". Nothing else matters until that works for
+   a human rather than for a test.
+2. **A second user onboarded.** The library path is built and proven end to end on a
+   throwaway account; what is untested is a real person going through onboarding and a
+   first plan with no history, where every lift is `establish_baseline`.
+3. **`/review` stops calling `assembleCoachContext`.** Nine queries for four things it
+   uses; roughly halves the page's database time. Contained, and measured in DECISIONS.
+4. **`Glutes` promoted by goal** — the `glute_focus` goal plus goal-dependent tiering, so a
    glute-priority user gets two sessions a week and a capacity floor that budgets for it.
    The library and the secondary tier are already in place.
-4. **Plan becomes a flow** launched from Lift's check-in row rather than a tab, freeing the
-   fourth slot. Deliberately after the check-in feedback: if the wizard turns out to need a
-   permanent home, that changes the answer.
-5. **Lock-in periods**, as their own release with gamification. Parked by the user — see
-   DECISIONS.
+5. **Plan becomes a flow** launched from Lift's check-in row rather than a tab, freeing the
+   fourth slot. Deliberately after the check-in feedback.
+6. **Lock-in periods**, as their own release with gamification. Parked by the user.
 
 ## Deferred with reasons
 

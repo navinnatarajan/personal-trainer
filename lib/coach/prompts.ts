@@ -297,6 +297,26 @@ export function renderContext(
     }
   }
 
+  // Skips, before the availability list — what they chose not to do shapes how to read
+  // the days they say they have.
+  if (ctx.skippedDays.length) {
+    const recent = ctx.skippedDays.filter((d) => daysInclusive(d.date, weekStart) <= 28);
+    if (recent.length) {
+      L.push("## Days they skipped on purpose");
+      L.push(
+        "These were decisions, not failures. Do not treat them as unreliability and do not" +
+          " lecture about them. A reason given is a constraint worth programming around; a" +
+          " skip without one needs no explanation from you.",
+      );
+      for (const d of recent) {
+        L.push(
+          `- ${DOW[isoDow(d.date)]} ${d.date}: ${d.name}${d.reason ? ` — "${d.reason}"` : ""}`,
+        );
+      }
+      L.push("");
+    }
+  }
+
   L.push("## Days available this week");
   // Whether these are the usual days matters, and the model cannot infer it. Told "two
   // days" with no qualifier it would reasonably conclude the user had scaled back and

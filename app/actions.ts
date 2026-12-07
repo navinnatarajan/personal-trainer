@@ -149,3 +149,41 @@ export async function logActivity(args: {
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
+
+/**
+ * Marks a prescribed day as deliberately skipped.
+ *
+ * The distinction matters to the coach and the two signals are opposite: a deliberate skip
+ * is a decision to respect, a day that keeps being missed is a day to stop scheduling. With
+ * no way to say which, every unperformed day read as the second.
+ *
+ * The database refuses a day that already has logged sets — a day both trained and skipped
+ * makes adherence uncountable, and nothing downstream would report an error.
+ */
+export async function skipDay(date: string, reason?: string): Promise<SimpleResult> {
+  const user = await getUser();
+  if (!user) return { ok: false, error: "You are not signed in." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "That is not a date." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("skip_planned_session", {
+    p_date: date,
+    p_reason: reason?.trim() || null,
+  });
+  if (error) return { ok: false, error: error.message };
+
+  return { ok: true };
+}
+
+/** Undoes a skip. Skipping is one tap, so undoing it is too. */
+export async function unskipDay(date: string): Promise<SimpleResult> {
+  const user = await getUser();
+  if (!user) return { ok: false, error: "You are not signed in." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "That is not a date." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("unskip_planned_session", { p_date: date });
+  if (error) return { ok: false, error: error.message };
+
+  return { ok: true };
+}

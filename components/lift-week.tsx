@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
   defaultSelection,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/lift/week";
 import { WeightInput } from "@/components/weight-input";
 import { DailyLog } from "@/components/daily-log";
+import { skipDay, unskipDay } from "@/app/actions";
 
 /**
  * The Lift screen: a week strip, one detail card, and the week grouped by state.
@@ -31,6 +33,7 @@ const PIP: Record<DayState, { colour: string; title: string }> = {
   done: { colour: "bg-moss", title: "done" },
   logged_no_sets: { colour: "bg-mist", title: "logged, no numbers" },
   planned: { colour: "bg-line", title: "planned" },
+  skipped: { colour: "bg-steel", title: "skipped on purpose" },
   missed: { colour: "bg-clay", title: "not done" },
   rest: { colour: "bg-transparent", title: "rest" },
   free: { colour: "bg-transparent", title: "nothing scheduled" },
@@ -340,12 +343,22 @@ function FocusCard({ cell, today }: { cell: DayCell; today: string }) {
         </div>
       )}
 
-      <Link
-        href={`/session/${cell.date}`}
-        className={`rounded-full px-4 py-3 text-center font-sans text-[13px] font-bold uppercase tracking-[0.1em] ${cta}`}
-      >
-        {a ? "See the recap" : cell.isToday ? "Start" : "Do this today"}
-      </Link>
+      {cell.state === "skipped" ? (
+        <SkipRow cell={cell} skipped />
+      ) : (
+        <>
+          <Link
+            href={`/session/${cell.date}`}
+            className={`rounded-full px-4 py-3 text-center font-sans text-[13px] font-bold uppercase tracking-[0.1em] ${cta}`}
+          >
+            {a ? "See the recap" : cell.isToday ? "Start" : "Do this today"}
+          </Link>
+          {/* Only offered for a day with nothing logged against it. The database refuses a
+              skip on a trained day, and offering a control that will be refused is worse
+              than not offering it. */}
+          {!a && p && !p.isRest && <SkipRow cell={cell} skipped={false} />}
+        </>
+      )}
 
       {!a && !cell.isToday && p && !p.isRest && (
         <p className={`border-l-2 border-clay pl-2.5 text-[12px] leading-snug ${why}`}>
@@ -353,6 +366,104 @@ function FocusCard({ cell, today }: { cell: DayCell; today: string }) {
           stays as written and the session records when you actually did it.
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Skip, and undo it.
+ *
+ * The reason this exists: a prescribed day that did not happen had no resolution. It sat
+ * pending forever, the week could not be closed, and the coach could not tell a decision
+ * from a day the user cannot be relied on for — which are opposite signals. One says
+ * "respect this", the other says "stop scheduling it here".
+ *
+ * The reason is optional and free text. A skip with a reason is a coaching input; a skip
+ * without one is still better than silence.
+ */
+function SkipRow({ cell, skipped }: { cell: DayCell; skipped: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<{ ok: boolean; error?: string }>) => {
+    setBusy(true);
+    setError(null);
+    const res = await fn();
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error ?? "That did not work.");
+      return;
+    }
+    setOpen(false);
+    setReason("");
+    router.refresh();
+  };
+
+  if (skipped) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p className="text-[12.5px] leading-snug text-muted">
+          Skipped on purpose
+          {cell.planned?.skipReason ? ` — ${cell.planned.skipReason}` : ""}. The coach is
+          told it was a decision, not a day you keep missing.
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(() => unskipDay(cell.date))}
+          className="min-h-[44px] rounded-full border border-line px-4 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted disabled:opacity-60"
+        >
+          {busy ? "Undoing…" : "Put it back"}
+        </button>
+        {error && <p className="text-[12px] leading-snug text-alert">{error}</p>}
+      </div>
+    );
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="min-h-[44px] rounded-full border border-line px-4 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted"
+      >
+        Skip this day
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[12px] border border-line bg-card-2 p-2.5">
+      <label className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-steel">
+        Why, if you want to say
+      </label>
+      <input
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="Travelling. Shoulder sore."
+        className="w-full rounded-[10px] border border-line bg-ink px-2.5 py-2 text-[13px] text-bone placeholder:text-steel/70"
+      />
+      <div className="flex gap-1.5">
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="min-h-[44px] flex-1 rounded-full border border-line px-3 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(() => skipDay(cell.date, reason))}
+          className="min-h-[44px] flex-[1.4] rounded-full bg-clay px-3 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-ink disabled:opacity-60"
+        >
+          {busy ? "Skipping…" : "Skip it"}
+        </button>
+      </div>
+      {error && <p className="text-[12px] leading-snug text-alert">{error}</p>}
     </div>
   );
 }

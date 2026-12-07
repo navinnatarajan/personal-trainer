@@ -1014,3 +1014,93 @@ boundary already removes the symptom.
 sage text, which is a small difference to spot at a glance on a dark background. The active
 tab is now a filled pill with a short rule above the label, so shape and fill carry it as
 well as hue.
+
+## The check-in was unreachable on the day it was due
+
+**2026-12-06** — Reported as "the flow is broken". Diagnosed against the live project, and
+it was two bugs stacked, both from one cause.
+
+State at the time: week 14 active covering 3–6 Dec, **15 sets logged** against it, check-in
+day Sunday, today Sunday 6 Dec.
+
+1. **The blocker.** `requestPlan` refused outright: *"Week 14 already has 15 logged sets.
+   Rebuilding would throw that away."* Correct for a rebuild — there was real work to
+   protect — and wrong for a check-in, because logged work is the *normal* state of a week
+   that is ending. Confirmed by `checkins` being empty: the request never reached
+   generation.
+2. **Hidden behind it.** Even with the guard passed, `planWindow` returned
+   `{ start: 12-06, end: 12-06, days: 1 }`. A Sunday check-in would have produced a
+   **one-day week** instead of 7–13 Dec, because the mid-week rebuild path was the only
+   window logic that existed.
+
+The cause of both: one code path served two intents that want opposite things from the same
+inputs. A **rebuild** replaces the week you are in and must refuse once work is logged. A
+**check-in** ends the week you are in and asks for the next one, and must never be blocked
+by logged work.
+
+`requestPlan` now takes an intent, and the judgement moved into `lib/coach/plan-request.ts`
+as a pure function. That move is the real fix: the decision used to live inside a Server
+Action reachable only through a browser session, so it was wrong in two ways at once with
+nothing able to see it. `decidePlanRequest` is tested with the exact live numbers.
+
+A check-in closes the outgoing week to `'completed'` rather than discarding it.
+`week_plan_status` has had that value since 0001 and nothing ever wrote it. Discarding
+would delete the prescriptions those 15 sets were performed against, orphaning them and
+rewriting the week as never planned.
+
+Two smaller things the same review turned up:
+
+- `nextWeekNumber` returned an already-incremented number, and `decidePlanRequest` adds
+  one. Both incrementing would skip a week number on every check-in, so it is now
+  `highestWeekNumber` and returns the highest.
+- The committed week's "Rebuild from current profile" button called `discardDraft`, which
+  only deletes rows with status `draft` or `failed` — on a committed week it matched
+  nothing and returned ok. A silent no-op that happened to work because `requestPlan`
+  discards the rows itself. It has its own function now, and passes `intent: "rebuild"` —
+  without which it dropped the user on the check-in screen where the only button planned
+  *next* week instead, silently, looking like it had worked.
+
+## Skipping a day is a decision, and the coach is told so
+
+**2026-12-06** — A prescribed day that did not happen had no resolution. Sunday's "Lower +
+Back Width" had no session and no way to say it was skipped on purpose, so it stayed
+pending indefinitely.
+
+The reason this matters beyond tidiness: **a deliberate skip and a repeatedly missed day
+are opposite signals.** One says "I made a call, respect it", the other says "this day is
+unreliable, stop scheduling it here". As an absence they are identical, and the app had no
+way to tell them apart — so every unperformed day read as the second, which is how a coach
+starts arguing with its user.
+
+`planned_sessions.skipped_at` and `skip_reason`, set through `skip_planned_session`, which
+**refuses a day that already has logged sets**. A day both trained and skipped makes
+adherence uncountable and nothing downstream would report an error — every rate derived
+from it would simply be wrong. Undo is one tap, because skipping is.
+
+The reason is free text and optional. A skip with a reason is a coaching input worth
+programming around; a skip without one still beats silence. The prompt is explicit that
+these are not failures and are not to be lectured about.
+
+`lib/lift/week.ts` gained a `skipped` state, checked *before* the past/future split: a day
+skipped in advance is still skipped, and reading it as "planned" would keep offering a
+session the user has already declined. A logged session still wins over a skip, since work
+that happened is the truth.
+
+## Server Action logic that decides anything belongs outside the action
+
+**2026-12-06** — The general lesson from the above, and the second time this week. The
+check-in bug was invisible because the decision lived inside a Server Action: unreachable
+from a test, so the only way to exercise it was to be a signed-in user on the right day
+with the right history. Two wrong answers coexisted there for as long as that code existed.
+
+Same shape as the earlier finding about logic in a page file. If a function chooses
+something — a window, a week number, whether to refuse — it goes in `lib/` with a test, and
+the action does the I/O around it.
+
+`tests/checkin.integration.test.ts` now covers the flow end to end on a throwaway user it
+creates and deletes: a trained week, a skipped day, a check-in on the last day of the plan.
+
+A cleanup note worth keeping: `DELETE /auth/v1/admin/users/{id}` over curl returned HTTP
+200 without removing the user, and a leftover test account sat in the project for several
+hours before it was noticed. The JS SDK's `auth.admin.deleteUser` does delete. Verify
+teardown by listing, never by trusting the status code.

@@ -352,15 +352,33 @@ export interface PlanWindow {
  * Days already past are simply not planned. They are gone, and a plan that prescribes
  * Monday on a Wednesday is worse than no plan at all.
  */
+/**
+ * What span a generated plan should cover.
+ *
+ * `intent` is the whole of it, and conflating the two is what broke the check-in. They are
+ * different questions:
+ *
+ * - **rebuild** — "this week's plan is wrong, build it again". Keeps the current week's
+ *   end and starts from today, so rebuilding on a Wednesday does not delete the current
+ *   week and schedule from the next one, leaving the remaining days empty.
+ * - **checkin** — "the week is over, give me the next one". Always the next full calendar
+ *   week, regardless of what the current plan says.
+ *
+ * Measured against the real failure: on Sunday 6 Dec with an active plan running 3–6 Dec,
+ * the rebuild window is `{ start: 12-06, end: 12-06, days: 1 }`. Correct for a rebuild —
+ * one day was all that remained — and completely wrong for a check-in, which would have
+ * produced a one-day week instead of 7–13 Dec.
+ */
 export function planWindow(
   timezone: string,
   existing: { startsOn: string; endsOn: string } | null,
   now = new Date(),
+  intent: "rebuild" | "checkin" = "rebuild",
 ): PlanWindow {
   const today = todayInTimezone(timezone, now);
 
   // Mid-week replan: keep the week's end, start from today.
-  if (existing && existing.startsOn <= today && today <= existing.endsOn) {
+  if (intent === "rebuild" && existing && existing.startsOn <= today && today <= existing.endsOn) {
     return {
       start: today,
       end: existing.endsOn,

@@ -97,7 +97,7 @@ export default async function HomePage() {
     supabase
       .from("planned_sessions")
       .select(
-        "id, date, session_name, time_budget_min, warmup_min, headline, " +
+        "id, date, session_name, time_budget_min, warmup_min, headline, skipped_at, skip_reason, " +
           "planned_exercises(sort_order, sets, target_weight, target_reps, rest_sec, tag, " +
           "coaching_note, exercises(name, muscle_group))",
       )
@@ -171,6 +171,8 @@ export default async function HomePage() {
       id: s.id as string,
       name: s.session_name as string,
       headline: (s.headline ?? "") as string,
+      skippedAt: (s.skipped_at ?? null) as string | null,
+      skipReason: (s.skip_reason ?? null) as string | null,
       budget: s.time_budget_min as number,
       warmupMin: (s.warmup_min ?? null) as number | null,
       // The model cannot express a rest day in the schema, so it names one. Recorded in

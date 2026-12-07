@@ -333,6 +333,8 @@ grant select, insert, update, delete on all tables in schema public to rls_probe
 -- Production grants this to `authenticated`; the probe stands in for that role, and
 -- without it the seed-library assertions below fail on privilege rather than on behaviour.
 grant execute on function seed_exercise_library() to rls_probe;
+grant execute on function skip_planned_session(date, text) to rls_probe;
+grant execute on function unskip_planned_session(date) to rls_probe;
 
 set local role rls_probe;
 
@@ -477,6 +479,94 @@ begin
     raise exception 'FAIL: second seed did not decline (returned %)', got;
   end if;
   raise notice 'PASS: seed is idempotent';
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- Skipping a prescribed day, and the refusal that matters
+-- ---------------------------------------------------------------------------
+--
+-- The refusal is the point: a day that is both trained and skipped makes adherence
+-- uncountable, and nothing downstream would report an error — every rate derived from it
+-- would simply be wrong.
+
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', true);
+
+do $$
+declare
+  wp_id   uuid;
+  ps_id   uuid;
+  sess_id uuid;
+  ex_id   uuid;
+  skipped timestamptz;
+begin
+  insert into week_plans (user_id, week_number, starts_on, ends_on, status)
+  values (auth.uid(), 900, '2027-02-01', '2027-02-07', 'active')
+  returning id into wp_id;
+
+  insert into planned_sessions (user_id, week_plan_id, date, dow, session_name, time_budget_min)
+  values (auth.uid(), wp_id, '2027-02-03', 'Wed', 'Lower', 45)
+  returning id into ps_id;
+
+  -- A clean skip, with a reason.
+  perform skip_planned_session('2027-02-03', '  travelling  ');
+  select ps.skipped_at into skipped from planned_sessions ps where ps.id = ps_id;
+  if skipped is null then
+    raise exception 'FAIL: skip did not record skipped_at';
+  end if;
+  if (select skip_reason from planned_sessions where id = ps_id) <> 'travelling' then
+    raise exception 'FAIL: skip reason was not trimmed to the user''s words';
+  end if;
+
+  -- Undo.
+  perform unskip_planned_session('2027-02-03');
+  if (select skipped_at from planned_sessions where id = ps_id) is not null then
+    raise exception 'FAIL: unskip left the day skipped';
+  end if;
+
+  -- Now log a set against that day, and the skip must be refused.
+  insert into exercises (user_id, name, muscle_group) values (auth.uid(), 'Probe Lift', 'Legs')
+  returning id into ex_id;
+  insert into sessions (user_id, planned_session_id, date, status)
+  values (auth.uid(), ps_id, '2027-02-03', 'completed')
+  returning id into sess_id;
+  insert into set_logs (user_id, session_id, exercise_id, set_number, weight_lbs, reps)
+  values (auth.uid(), sess_id, ex_id, 1, 100, 8);
+
+  begin
+    perform skip_planned_session('2027-02-03');
+    raise exception 'FAIL: skipped a day that already has logged sets';
+  exception
+    when others then
+      if position('already logged' in sqlerrm) = 0 then raise; end if;
+  end;
+
+  -- And a day with no prescription cannot be skipped.
+  begin
+    perform skip_planned_session('2027-02-05');
+    raise exception 'FAIL: skipped a day with nothing prescribed';
+  exception
+    when others then
+      if position('nothing is prescribed' in sqlerrm) = 0 then raise; end if;
+  end;
+
+  raise notice 'PASS: skip records, undoes, and refuses a trained or unprescribed day';
+end $$;
+
+-- A week can be completed without discarding its prescriptions, which is what a check-in
+-- needs: logged sets keep pointing at the planned_session they were performed against.
+do $$
+declare
+  n integer;
+begin
+  update week_plans set status = 'completed' where user_id = auth.uid() and week_number = 900;
+  select count(*) into n
+  from planned_sessions ps
+  join week_plans wp on wp.id = ps.week_plan_id
+  where wp.user_id = auth.uid() and wp.week_number = 900;
+  if n = 0 then
+    raise exception 'FAIL: completing a week lost its prescriptions';
+  end if;
+  raise notice 'PASS: a completed week keeps its prescriptions';
 end $$;
 
 reset role;
