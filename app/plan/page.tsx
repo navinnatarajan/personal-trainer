@@ -5,6 +5,9 @@ import { getGenerationStatus, serviceClient } from "@/lib/coach/run-generation";
 import { rebuildInfo } from "./actions";
 import { PlanScreen } from "./plan-screen";
 import { TabBar } from "@/components/tab-bar";
+import { checkinState, spanLabel } from "@/lib/lift/checkin";
+import { addDays, nextWeekStart } from "@/lib/coach/run-generation";
+import { todayInTimezone } from "@/lib/coach/assemble";
 
 export default async function PlanPage() {
   const user = await getUser();
@@ -24,13 +27,19 @@ export default async function PlanPage() {
   }
   if (!profile?.onboarded_at) redirect("/onboarding");
 
-  const [status, rebuild, dayPrefs] = await Promise.all([
+  const [status, rebuild, dayPrefs, activePlan] = await Promise.all([
     getGenerationStatus(serviceClient(), user.id),
     rebuildInfo(),
     supabase
       .from("day_preferences")
       .select("dow, can_train, duration_min")
       .eq("user_id", user.id),
+    supabase
+      .from("week_plans")
+      .select("starts_on, ends_on")
+      .eq("user_id", user.id)
+      .eq("status", "active")
+      .maybeSingle(),
   ]);
 
   // Prefills the check-in's day editor. A read failure here must not silently present an
@@ -42,9 +51,28 @@ export default async function PlanPage() {
     );
   }
 
+  // The same rule the Lift screen uses. They disagreed before: Lift said the check-in was
+  // overdue and linked here, where nothing offered one.
+  const today = todayInTimezone(profile.timezone ?? "UTC");
+  const plan = activePlan.data
+    ? { startsOn: activePlan.data.starts_on as string, endsOn: activePlan.data.ends_on as string }
+    : null;
+  const state = checkinState({
+    today,
+    checkinDow: profile.checkin_dow ?? 7,
+    plan,
+  });
+  const nextStart = nextWeekStart(profile.timezone ?? "UTC");
+
   return (
     <>
       <PlanScreen
+        checkin={{
+          due: state.due,
+          daysAway: state.daysAway,
+          planExhausted: state.planExhausted,
+          nextSpan: spanLabel(nextStart, addDays(nextStart, 6)),
+        }}
         initialStatus={status}
         checkinDow={profile.checkin_dow}
         rebuild={rebuild}

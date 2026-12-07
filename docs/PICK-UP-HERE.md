@@ -1,4 +1,4 @@
-# Pick up here — 2026-12-06
+# Pick up here — 2026-12-07
 
 Everything below is committed and pushed; nothing is half-built.
 
@@ -7,36 +7,29 @@ Everything below is committed and pushed; nothing is half-built.
 | | |
 |---|---|
 | Migrations | 24, all applied live |
-| Tests | 334 unit + 25 integration assertions; `tsc` and `eslint` clean |
+| Tests | 355 unit, `tsc`/`eslint` clean. **One integration test is red** — see below |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 
-## Read this first — the check-in is fixed, and untested by a human
+## Read this first
 
-The check-in was broken and is now fixed, but **nobody has pressed the button yet**. That
-is the first thing to do.
+**The check-in dead end is fixed** (7 Dec). The Lift CTA led to a Plan tab with no check-in
+control on it — `CheckIn` only rendered when there was no plan at all, so a committed week
+could never be checked in. `Committed` now carries the check-in, and the due-ness rule lives
+in `lib/lift/checkin.ts` where both screens read it.
 
-What was wrong, on live data: week 14 was active (3–6 Dec) with 15 logged sets, and
-`requestPlan` refused with *"Rebuilding would throw that away"* — on the day the check-in
-was due. Behind that, the window would have been a **one-day week**. Both are fixed and
-both are covered by tests using those exact numbers.
+Verified against the live state: week 14 is still active and spent, so Plan shows a primary
+**"Check in for next week"** with *"This week is over. Next up: Mon 7 – Sun 13 Dec."*
+Pressing it should close week 14 and generate week 15. **Still not run by a human.**
 
-**State left behind deliberately:** week 14 is still `active`, nothing is skipped, and
-`checkins` is empty. The fix was not applied to his data — pressing "Build my week" on
-/plan is what exercises it, and it should close week 14 and plan 7–13 Dec as week 15.
-
-**What to watch when he runs it:**
-
-1. The day editor appears, prefilled from his usual week (all 7 days, 30/30/30/30/30/60/60).
-2. It closes week 14 rather than refusing. Check `week_plans`: 14 should become
-   `completed`, 15 appears as `draft`.
-3. The generated week covers **7–13 Dec**, seven days — not one.
-4. `checkins` gains one row for week 15, and `day_preferences` is **unchanged**.
-5. Sunday 6 Dec can be skipped from Lift ("Skip this day" on the detail card) and the next
-   plan's prompt should mention it was deliberate.
-
-If generation itself fails, that is a different problem from the one fixed tonight — read
-`week_plans.generation_error`, which is recorded rather than swallowed.
+**One integration test is red, and it is not today's work.**
+`tests/fallback.integration.test.ts` has failed since the principles module landed on 5 Dec:
+the fallback plan now produces fifteen validator warnings — three exercises with a known
+baseline but no `target_weight`, no direct arm work, and core on every single day, which
+violates the consecutive-days principle six times. The fallback only runs when generation
+fails, so it is not blocking, but it is the next thing to fix. It was missed because
+`npm test` excludes the integration suite; **run `npm run test:integration` after touching
+anything `validatePlan` reads.**
 
 ## Shipped 6 Dec
 

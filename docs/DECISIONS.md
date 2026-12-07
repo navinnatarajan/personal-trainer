@@ -1104,3 +1104,70 @@ A cleanup note worth keeping: `DELETE /auth/v1/admin/users/{id}` over curl retur
 200 without removing the user, and a leftover test account sat in the project for several
 hours before it was noticed. The JS SDK's `auth.admin.deleteUser` does delete. Verify
 teardown by listing, never by trusting the status code.
+
+## The Plan tab had no way to check in
+
+**2026-12-07** — Reported after a real attempt: the Lift tab's check-in CTA led to Plan,
+which showed a headline and "See the week on Lift" and nothing else.
+
+Mine, from the night before. `<CheckIn>` rendered only when `!status` — when there was no
+plan at all — so once a week was committed the only branch that could render was
+`<Committed>`. That had been survivable while `Committed` still showed the whole week;
+gutting it to remove the duplicate session list left a screen with nothing on it but a link
+somewhere else. Lift was simultaneously saying "check-in is 1 day overdue" and linking
+there.
+
+Two fixes, and the second is the one that matters:
+
+- `Committed` now carries the check-in: primary once due, secondary and quiet before, with
+  a caption saying which week it would build. Opening it swaps in the same `CheckIn` form,
+  which says what it is closing and offers "Not yet".
+- **The due-ness rule moved into `lib/lift/checkin.ts` and both screens read it.** Lift
+  computed it inline; Plan did not compute it at all. Two screens disagreeing about whether
+  the same action is available is the shape of the bug, not a detail of it.
+
+A second bug surfaced while verifying, from the same root — what happens when a week ends:
+
+**Lift anchored its week strip on `activePlan.starts_on`.** Correct while the plan covers
+today, wrong the moment it does not. On Monday 7 Dec with a plan that ran 3–6 Dec, the
+strip showed 30 Nov – 6 Dec: a week with no "today" in it, no today-outline anywhere, and
+the day the user was standing in nowhere on screen. It anchors on today once the plan is
+spent.
+
+And the reminder itself looked for the check-in weekday inside whatever week the strip was
+showing. With the strip fixed to the current week that became "Sunday is 6 days away" on a
+Monday with no plan at all — quiet at exactly the moment it mattered most. `checkinState`
+reads the active plan's span, so a spent plan reports as due and overdue.
+
+### The bug class, and the test that guards it
+
+A state the user can enter and cannot act in. `app/plan/plan-screen.test.tsx` renders every
+branch and asserts each offers at least one control, with `generating` exempted explicitly
+because waiting is the only correct thing to do there. That test would have caught this.
+
+## The integration suite had been red for two days
+
+**2026-12-07** — Found while verifying the above: `tests/fallback.integration.test.ts` has
+been failing since the principles module landed on 5 Dec. It asserts the fallback plan
+produces no validator warnings, and the fallback now produces fifteen.
+
+**The failure is mine and the cause is process, not code.** Adding a module that makes
+`validatePlan` stricter changes what every existing plan validates as, and I ran only
+`npm test` — which excludes the integration suite — for two days afterwards. The unit tests
+were green the entire time.
+
+The warnings are real, not stale assertions:
+
+- Three exercises get no `target_weight` despite having a computed baseline, so the plan
+  would show "no weight" for a lift the app knows the number for.
+- Arms get no direct work at all.
+- Core appears in every session, so it violates the consecutive-days principle six times
+  over.
+
+The fallback is deliberately plain — it exists so a failed generation does not leave
+someone with no plan the night before training — but plain is not the same as violating the
+app's own stated principles. Fixing it is tracked as the next item rather than folded in
+here, because the check-in fix is what the user is blocked on and the two are unrelated.
+
+Standing change: `npm test` is not sufficient verification after touching anything
+`validatePlan` reads. Run `npm run test:integration` too.

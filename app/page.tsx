@@ -5,7 +5,10 @@ import { createClient, getUser } from "@/lib/supabase/server";
 import { todayInTimezone } from "@/lib/coach/assemble";
 import { TabBar } from "@/components/tab-bar";
 import { LiftWeek } from "@/components/lift-week";
-import { addDays, buildWeek, mondayOf } from "@/lib/lift/week";
+import { addDays, buildWeek, isoDow, mondayOf } from "@/lib/lift/week";
+import { checkinState } from "@/lib/lift/checkin";
+
+const DOW_SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 import { bmrKcal, calorieTarget, proteinTargetG, type CalorieBucket, type ProteinBucket } from "@/lib/nutrition/buckets";
 
 /**
@@ -40,7 +43,7 @@ export default async function HomePage() {
 
   const { data: activePlan } = await supabase
     .from("week_plans")
-    .select("id, week_number, headline, starts_on, notes")
+    .select("id, week_number, headline, starts_on, ends_on, notes")
     .eq("user_id", user.id)
     .eq("status", "active")
     .maybeSingle();
@@ -90,7 +93,19 @@ export default async function HomePage() {
    * planned_session_id — a session done outside the plan is exactly what a week overview
    * should surface, and keying on the plan is what made one invisible.
    */
-  const monday = mondayOf(activePlan.starts_on);
+  /*
+   * Anchored on today once the plan has run out.
+   *
+   * It was always the plan's start, which is right while the plan covers today and wrong
+   * the moment it does not. On Monday 7 Dec with a plan that ran 3–6 Dec, the strip showed
+   * 30 Nov – 6 Dec: a week with no "today" in it, no today-outline anywhere, and the day
+   * the user was standing in nowhere on screen.
+   */
+  const planCoversToday =
+    activePlan.starts_on <= today && today <= (activePlan.ends_on ?? activePlan.starts_on);
+  const anchorDate = planCoversToday ? activePlan.starts_on : today;
+
+  const monday = mondayOf(anchorDate);
   const sunday = addDays(monday, 6);
 
   const [plannedRes, actualRes, weightRes, nutritionRes, activityRes] = await Promise.all([
@@ -201,7 +216,7 @@ export default async function HomePage() {
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   const week = buildWeek({
-    anchorDate: activePlan.starts_on,
+    anchorDate,
     today,
     checkinDow: profile.checkin_dow ?? 7,
     planned: plannedDays,
@@ -238,32 +253,37 @@ export default async function HomePage() {
    * failure is already a stored coaching rule — so before the day this is information with
    * no button, because there is nothing behind a button until /plan can actually be run.
    */
-  const checkinCell = week.find((c) => c.isCheckin) ?? null;
-  const daysToCheckin = checkinCell
-    ? Math.round(
-        (Date.parse(`${checkinCell.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
-          86_400_000,
-      )
-    : null;
-  const checkin =
-    checkinCell && daysToCheckin !== null
-      ? daysToCheckin > 0
-        ? {
-            label: `Check in ${checkinCell.dowLabel}`,
-            sub: `${daysToCheckin} day${daysToCheckin === 1 ? "" : "s"} away · builds week ${
-              activePlan.week_number + 1
-            }`,
-            due: false,
-          }
-        : {
-            label:
-              daysToCheckin === 0
-                ? "Check in today"
-                : `Check-in is ${-daysToCheckin} day${daysToCheckin === -1 ? "" : "s"} overdue`,
-            sub: `Builds week ${activePlan.week_number + 1} from what you logged`,
-            due: true,
-          }
-      : null;
+  /*
+   * From the shared rule, not computed here.
+   *
+   * It used to look for the check-in weekday inside whatever week the strip happened to be
+   * showing. Once the strip moved to the current week that became "Sunday is 6 days away"
+   * on a Monday with no plan at all — the reminder went quiet at exactly the moment it
+   * mattered most. `checkinState` reads the active plan's span instead.
+   */
+  const state = checkinState({
+    today,
+    checkinDow: profile.checkin_dow ?? 7,
+    plan: { startsOn: activePlan.starts_on, endsOn: activePlan.ends_on },
+  });
+
+  const checkin = state.due
+    ? {
+        label: state.planExhausted
+          ? "This week is done — check in"
+          : state.daysAway === 0
+            ? "Check in today"
+            : `Check-in is ${-state.daysAway} day${state.daysAway === -1 ? "" : "s"} overdue`,
+        sub: `Builds week ${activePlan.week_number + 1} from what you logged`,
+        due: true,
+      }
+    : {
+        label: `Check in ${DOW_SHORT[isoDow(state.dueOn)]}`,
+        sub: `${state.daysAway} day${state.daysAway === 1 ? "" : "s"} away · builds week ${
+          activePlan.week_number + 1
+        }`,
+        due: false,
+      };
 
   return (
     <>

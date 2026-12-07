@@ -40,12 +40,27 @@ export function PlanScreen({
   initialStatus,
   checkinDow,
   standingDays,
+  checkin,
   rebuild,
 }: {
   initialStatus: GenerationStatus | null;
   checkinDow: number;
   /** The user's usual week, from day_preferences. Prefills the editor; never written to. */
   standingDays: WeekDayInput[];
+  /**
+   * Whether a check-in is available, and what it would build.
+   *
+   * Computed server-side by the same helper the Lift screen uses. Lift was saying
+   * "check-in is 1 day overdue" and linking here, where there was no way to check in at
+   * all — the two screens have to be reading one rule.
+   */
+  checkin: {
+    due: boolean;
+    daysAway: number;
+    planExhausted: boolean;
+    /** The week a check-in would plan, e.g. "Mon 7 – Sun 13 Dec". */
+    nextSpan: string;
+  };
   rebuild: RebuildInfo | null;
 }) {
   const [status, setStatus] = useState(initialStatus);
@@ -53,6 +68,10 @@ export function PlanScreen({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [committed, setCommitted] = useState(false);
+  // Opens the check-in form over a live week. Before this there was no route from a
+  // committed week to a check-in: `CheckIn` rendered only when `!status`, so once a plan
+  // was active the Plan tab offered nothing but a link back to Lift.
+  const [checkingIn, setCheckingIn] = useState(false);
   const baseline = initialDays(standingDays);
   const [days, setDays] = useState<WeekDayInput[]>(baseline);
   const daysChanged = JSON.stringify(days) !== JSON.stringify(baseline);
@@ -171,18 +190,20 @@ export function PlanScreen({
       </header>
 
       <div className="mt-6 flex flex-col gap-5">
-        {(status?.status === "active" || committed) && status?.plan && (
+        {(status?.status === "active" || committed) && status?.plan && !checkingIn && (
           <Committed
             status={status}
             rebuild={rebuild}
-            // Rebuild means *this* week. Without the intent it dropped the user back on
-            // the check-in screen, where pressing the only button there planned next week
+            checkin={checkin}
+            onCheckIn={() => setCheckingIn(true)}
+            // Rebuild means *this* week. Without the intent it dropped the user on the
+            // check-in screen, where pressing the only button there planned next week
             // instead — silently, and looking like it had worked.
             onRebuild={rebuildWeek}
           />
         )}
 
-        {!status && (
+        {(!status || checkingIn) && (
           <CheckIn
             notes={notes}
             setNotes={setNotes}
@@ -192,6 +213,14 @@ export function PlanScreen({
             onGenerate={generate}
             pending={pending}
             checkinDow={checkinDow}
+            // Only when a live week is being closed by this check-in. Without a plan there
+            // is nothing to close and saying so would be noise.
+            closing={
+              checkingIn && status?.plan
+                ? { weekNumber: status.weekNumber ?? null, nextSpan: checkin.nextSpan }
+                : null
+            }
+            onCancel={checkingIn ? () => setCheckingIn(false) : null}
           />
         )}
 
@@ -240,6 +269,8 @@ function CheckIn({
   onGenerate,
   pending,
   checkinDow,
+  closing = null,
+  onCancel = null,
 }: {
   notes: string;
   setNotes: (v: string) => void;
@@ -249,6 +280,9 @@ function CheckIn({
   onGenerate: () => void;
   pending: boolean;
   checkinDow: number;
+  /** Set when this check-in will close a live week, so the screen can say which. */
+  closing?: { weekNumber: number | null; nextSpan: string } | null;
+  onCancel?: (() => void) | null;
 }) {
   return (
     <>
@@ -257,9 +291,21 @@ function CheckIn({
           Build next week
         </h1>
         <p className="text-[13px] leading-relaxed text-muted">
-          Your check-in day is {DOW_LABEL[checkinDow]}. Everything the coach needs is
-          already in your logs — this box is only for what it cannot know.
+          {closing
+            ? `This closes week ${closing.weekNumber ?? ""} and plans ${closing.nextSpan}.`
+            : `Your check-in day is ${DOW_LABEL[checkinDow]}.`}{" "}
+          Everything the coach needs is already in your logs — the box below is only for
+          what it cannot know.
         </p>
+        {/* Said plainly, because it is the one irreversible part: the week being closed
+            keeps its logged sets and its prescriptions, so nothing is lost, but it stops
+            being the week the app is working on. */}
+        {closing && (
+          <p className="text-[12.5px] leading-relaxed text-muted">
+            Week {closing.weekNumber ?? ""} keeps everything you logged against it. Closing
+            it just means the app stops treating it as the current week.
+          </p>
+        )}
       </div>
 
       <WeekDays days={days} setDays={setDays} changed={daysChanged} />
@@ -286,10 +332,21 @@ function CheckIn({
         type="button"
         onClick={onGenerate}
         disabled={pending}
-        className="w-full rounded-full bg-sage px-5 py-3.5 font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-ink disabled:opacity-60"
+        className="min-h-[52px] w-full rounded-full bg-sage px-5 font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-ink disabled:opacity-60"
       >
-        {pending ? "Starting…" : "Build my week"}
+        {pending ? "Starting…" : closing ? "Close the week and build the next" : "Build my week"}
       </button>
+
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={pending}
+          className="min-h-[44px] w-full rounded-full border border-line px-5 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted disabled:opacity-60"
+        >
+          Not yet
+        </button>
+      )}
       <p className="text-center text-[12px] text-steel">
         Takes about a minute. You can close this and come back.
       </p>
@@ -719,10 +776,19 @@ function Review({
 function Committed({
   status,
   rebuild,
+  checkin,
+  onCheckIn,
   onRebuild,
 }: {
   status: GenerationStatus;
   rebuild: RebuildInfo | null;
+  checkin: {
+    due: boolean;
+    daysAway: number;
+    planExhausted: boolean;
+    nextSpan: string;
+  };
+  onCheckIn: () => void;
   onRebuild: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -790,12 +856,62 @@ function Committed({
         What stays is everything Lift cannot do: the rebuild affordance below, and the
         check-in flow this screen becomes for the rest of the week.
       */}
-      <Link
-        href="/"
-        className="w-full rounded-full bg-sage px-5 py-3.5 text-center font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-ink"
-      >
-        See the week on Lift
-      </Link>
+      {/*
+        The check-in, which this screen did not offer at all.
+
+        `CheckIn` rendered only when there was no plan, so once a week was committed the
+        Plan tab had nothing on it but a link back to Lift — while Lift was saying
+        "check-in is 1 day overdue" and linking here. That was the whole bug.
+
+        Prominence follows the state rather than being constant: the primary action is the
+        check-in once it is due, and seeing the week otherwise. A call to action that
+        shouts days early is one you learn to ignore, which is already a stored coaching
+        rule about this app.
+      */}
+      {checkin.due ? (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onCheckIn}
+            className="min-h-[52px] w-full rounded-full bg-sage px-5 font-sans text-[14px] font-bold uppercase tracking-[0.1em] text-ink"
+          >
+            Check in for next week
+          </button>
+          <p className="text-center text-[12px] leading-snug text-muted">
+            {checkin.planExhausted
+              ? `This week is over. Next up: ${checkin.nextSpan}.`
+              : checkin.daysAway === 0
+                ? `Check-in day. Builds ${checkin.nextSpan}.`
+                : `${-checkin.daysAway} day${checkin.daysAway === -1 ? "" : "s"} overdue. Builds ${checkin.nextSpan}.`}
+          </p>
+          <Link
+            href="/"
+            className="min-h-[44px] w-full rounded-full border border-line px-5 text-center font-sans text-[12px] font-bold uppercase leading-[44px] tracking-[0.08em] text-muted"
+          >
+            See the week on Lift
+          </Link>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <Link
+            href="/"
+            className="min-h-[52px] w-full rounded-full bg-sage px-5 text-center font-sans text-[14px] font-bold uppercase leading-[52px] tracking-[0.1em] text-ink"
+          >
+            See the week on Lift
+          </Link>
+          <button
+            type="button"
+            onClick={onCheckIn}
+            className="min-h-[44px] w-full rounded-full border border-line px-5 font-sans text-[12px] font-bold uppercase tracking-[0.08em] text-muted"
+          >
+            Check in early for next week
+          </button>
+          <p className="text-center text-[12px] leading-snug text-steel">
+            Check-in is in {checkin.daysAway} day{checkin.daysAway === 1 ? "" : "s"}.
+            Checking in early closes this week.
+          </p>
+        </div>
+      )}
 
       {rebuild && rebuild.loggedSets > 0 && (
         <p className="text-[12px] leading-relaxed text-muted">
