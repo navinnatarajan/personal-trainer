@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "check:env": "node scripts/check-env.mjs",
     "test:integration": "vitest run --config vitest.integration.config.mts",
+    "gate": "bash scripts/gate.sh",
     "mockup:review": "vite-node scripts/build-review-mockup.ts",
     "mockup:lift": "vite-node scripts/build-lift-mockup.ts"
   },

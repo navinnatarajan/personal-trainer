@@ -19,9 +19,18 @@ a reconstruction.
 | Build sequence or phase scope | `docs/PLAN.md` |
 | System boundaries or a vendor choice | `docs/ARCHITECTURE.md` |
 
-**Verify before reporting.** Run `npm test`, `npm run typecheck`, and
-`./scripts/verify-schema.sh` before claiming anything works. For schema changes, verify
-locally first, then confirm against the live database — and say which was checked.
+**Verify before reporting.** Run **`npm run gate`** — typecheck, lint, unit and integration
+in one command — plus `./scripts/verify-schema.sh` for schema changes, verified locally
+first and then confirmed against the live database, saying which was checked.
+
+Two rules behind that, both paid for:
+
+- **`npm test` alone is not the gate.** It excludes the integration suite by design, so a
+  green unit run can sit on top of a red project. One did, for two days.
+- **Never pipe a verification step through `tail` or `head`.** A stale assertion survived a
+  day because `npx vitest run | tail -3` printed the timing line and hid the failure above
+  it, and the commit said the suite passed. A check whose output you truncate is not a
+  check.
 
 **This is Next.js 16.** Middleware is called Proxy (`proxy.ts`); `middleware.ts` is never
 invoked. `cookies()` is async; `params`/`searchParams` are Promises. Read

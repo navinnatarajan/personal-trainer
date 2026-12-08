@@ -7,7 +7,7 @@ Everything below is committed and pushed; nothing is half-built.
 | | |
 |---|---|
 | Migrations | 26, all applied live |
-| Tests | 373 unit, `tsc`/`eslint` clean. **One integration test is red** — fallback, see below |
+| Tests | 387 unit + 51 integration, all green. `npm run gate` runs the lot |
 | History | 25 sessions, 239 set_logs |
 | Deployed | `main` → Vercel |
 

@@ -350,9 +350,27 @@ describe("median session length", () => {
     expect(deriveObservedBehaviour(rows, TODAY, 5, 30).medianSessionMin).toBe(39);
   });
 
-  it("prefers the in-app clock over the reported figure", () => {
+  /*
+   * Inverted on 2026-12-07, and this test is the record of why.
+   *
+   * It used to assert the opposite — the in-app clock winning over a reported figure — and
+   * that was wrong for the case that actually happens. A session performed in the morning
+   * and ticked off in the evening has a real `activeMs` of the few seconds the logging
+   * took, so the clock is present and meaningless, and the fallback to a reported duration
+   * never fires. Monday 7 Dec measured 27 seconds against a true 41 minutes.
+   *
+   * A reported duration is only ever set deliberately, by someone correcting the record,
+   * so it wins. The clock is the fallback for the ordinary case where nobody had to say
+   * anything. Precedence lives in lib/session/duration.ts.
+   */
+  it("prefers a reported figure over the in-app clock, which may have timed the logging", () => {
     const rows = [session("2026-10-02", "Push", "completed", 20 * 60_000, 55)];
-    expect(deriveObservedBehaviour(rows, TODAY, 5, 30).medianSessionMin).toBe(20);
+    expect(deriveObservedBehaviour(rows, TODAY, 5, 30).medianSessionMin).toBe(55);
+  });
+
+  it("still uses the clock when nobody reported anything", () => {
+    const rows = [session("2026-10-02", "Push", "completed", 34 * 60_000, null)];
+    expect(deriveObservedBehaviour(rows, TODAY, 5, 30).medianSessionMin).toBe(34);
   });
 
   it("is null when nothing carries a duration at all", () => {

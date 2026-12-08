@@ -551,7 +551,17 @@ export function buildFallbackPlan(
       if (e.movementType !== "accessory") return false;
       const g = e.muscleGroup;
       if (p === "push") return g === "Chest" || g === "Shoulders" || g === "Triceps";
-      if (p === "pull") return g === "Back" || g === "Biceps" || g === "Shoulders";
+      /*
+       * No shoulders on the pull day, deliberately.
+       *
+       * Rear delts on a pull day is ordinary good practice — a different region of the
+       * delt from the pressing and raising on push day. But the app's principles work at
+       * group level, and "Shoulders" on consecutive days is a violation they report. A
+       * fallback plan has no business breaking a rule the real planner is held to, and
+       * the honest fix is for the basic plan to be basic rather than for the principle to
+       * grow a special case it cannot check.
+       */
+      if (p === "pull") return g === "Back" || g === "Biceps";
       return g === "Legs" || g === "Glutes";
     });
 
@@ -571,11 +581,28 @@ export function buildFallbackPlan(
     const pat = rotation.length ? rotation[i % rotation.length] : "push";
     const maxExercises = budget <= 35 ? 4 : 6;
 
+    /*
+     * Core every other session, not every one.
+     *
+     * It used to be a finisher on all of them, which put Core on up to seven consecutive
+     * days and broke the app's own consecutive-day principle six times over in a single
+     * week. Core is a secondary group: once or twice is the target, and a fallback plan
+     * has no business violating a rule the real planner is held to.
+     */
+    const wantsCore = coreWork.length > 0 && i % 2 === 0;
+
     const chosen: typeof ctx.programmable = [];
     chosen.push(...compoundsBy(pat).slice(0, budget <= 35 ? 1 : 2));
 
-    // Anchors come next so they are never crowded out by whatever happened to sort first.
-    for (const a of anchorPool) {
+    /*
+     * Anchors next, but only ones that belong to this day.
+     *
+     * The filter was missing, so an anchor landed on every session regardless of pattern —
+     * Lateral Raise turned up on the pull day, which put Shoulders on consecutive days and
+     * broke the principle the day after it had been fixed elsewhere. An anchor is a lift
+     * that must appear twice in the week, not one that belongs in every session.
+     */
+    for (const a of anchorPool.filter((e) => pattern(e.muscleGroup) === pat)) {
       if (chosen.length >= maxExercises - 1) break;
       if ((anchorUses.get(a.name) ?? 0) >= 2) continue;
       if (chosen.some((c) => c.name === a.name)) continue;
@@ -583,15 +610,39 @@ export function buildFallbackPlan(
       anchorUses.set(a.name, (anchorUses.get(a.name) ?? 0) + 1);
     }
 
-    for (const acc of accessoriesBy(pat)) {
-      if (chosen.length >= maxExercises - (coreWork.length ? 1 : 0)) break;
+    /*
+     * Arms first among the accessories, and that ordering is the fix.
+     *
+     * The accessory list was taken in whatever order it arrived, so chest and shoulder
+     * work filled the budget and the arm slot was squeezed out — a whole week with no
+     * direct biceps or triceps at all, which the validator duly reported and nobody
+     * acted on. Triceps ride the push day and biceps the pull day, so one deliberate
+     * pick on each covers both over a rotation.
+     */
+    const armGroup = pat === "push" ? "Triceps" : pat === "pull" ? "Biceps" : null;
+    const arms = armGroup
+      ? accessoriesBy(pat).filter((e) => e.muscleGroup === armGroup)
+      : [];
+    const ordered = armGroup
+      ? [
+          // Exactly one, not all of them. Putting the whole arm list first produced a push
+          // day of one bench press and three tricep pushdowns — an arm slot became an arm
+          // session, which is a worse plan than the one being fixed.
+          ...arms.slice(0, 1),
+          ...accessoriesBy(pat).filter((e) => e.muscleGroup !== armGroup),
+          ...arms.slice(1),
+        ]
+      : accessoriesBy(pat);
+
+    for (const acc of ordered) {
+      if (chosen.length >= maxExercises - (wantsCore ? 1 : 0)) break;
       if (chosen.some((c) => c.name === acc.name)) continue;
       chosen.push(acc);
     }
 
     // Core last, and only ever as a finisher.
-    if (coreWork.length && chosen.length < maxExercises) {
-      chosen.push(coreWork[i % coreWork.length]);
+    if (wantsCore && chosen.length < maxExercises) {
+      chosen.push(coreWork[Math.floor(i / 2) % coreWork.length]);
     }
 
     const rank = { compound: 0, accessory: 1, core: 2 } as const;
@@ -608,19 +659,29 @@ export function buildFallbackPlan(
       headline: "Built without the coach — the weights are right, the programming is basic.",
       exercises: chosen.map((e) => {
         const p = progByName.get(e.name);
-        const establishing = !p || p.action === "establish_baseline";
         const bodyweight = e.unit === "BW";
+        /*
+         * A baseline weight is a weight, even when the action is establish_baseline.
+         *
+         * The same trap as in the prompt, hit a second time here: `establish_baseline`
+         * covers two different states — a lift with a weight on record whose range has
+         * not been cleared, and a lift with no history at all. Treating both as "no
+         * weight" sent the user to the gym to rediscover numbers the app already knew,
+         * and the validator said so on every fallback plan for two days.
+         */
+        const known = p && p.nextWeight > 0;
+        const establishing = !known;
         return {
           name: e.name,
           sets: 3,
-          target_weight: establishing || bodyweight ? null : p.nextWeight,
-          target_reps: establishing ? "8" : p.nextTargetReps,
+          target_weight: bodyweight || !known ? null : p!.nextWeight,
+          target_reps: p && p.action !== "establish_baseline" ? p.nextTargetReps : "8",
           rest_sec: e.movementType === "compound" ? 120 : 60,
           superset_group: null,
           tag: null,
           coaching_note: establishing
             ? "No history for this one. Work up until you could manage about two more reps, then log it."
-            : p.reason,
+            : p!.reason,
         };
       }),
     };

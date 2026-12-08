@@ -1615,3 +1615,53 @@ table interactive to coordinate something the platform already does — and Revi
 deliberately moved back to server rendering two commits ago. Where a browser lacks support
 the fallback is several rows open at once, which is exactly the previous behaviour:
 degraded, not broken.
+
+## The gate is one command now, because reading it wrong cost two days
+
+**2026-12-08** — Two failures in one week were about *seeing*, not about code.
+
+A stale assertion sat red for a day. The precedence of reported duration over the in-app
+clock was inverted deliberately, and the test asserting the old order was left behind — but
+the gate had been run as `npx tsc --noEmit && npx eslint . && npx vitest run | tail -3`,
+and `tail -3` printed the timing line while hiding the failure above it. The commit message
+said the suite passed. It did not.
+
+An integration test sat red for two days. `npm test` excludes that suite by design, so a
+green unit run read as a green project, and the fallback plan shipped fifteen validator
+warnings nobody saw.
+
+`npm run gate` runs typecheck, lint, unit and integration, prints a tick or a cross per
+stage and a verdict at the end, with **no pipes and nothing truncated**. Integration is
+skipped loudly when `.env.local` is absent, so a green run never implies more than it
+checked.
+
+The lesson is narrower than "run your tests": **a verification step whose output you
+truncate is not a verification step.** Both failures came from a command that reported
+success while something inside it failed.
+
+## The fallback plan obeys the principles now
+
+**2026-12-08** — Red since 5 Dec, fixed as part of the cleanup rather than left as a known
+failure. Fifteen warnings down to zero, and four separate defects behind them:
+
+- **A known baseline was written as no weight.** `establish_baseline` covers two states —
+  a lift with a weight on record whose rep range has not been cleared, and a lift with no
+  history at all — and treating both as "no weight" sent the user to rediscover numbers the
+  app already knew. **The same trap, hit a second time**: it was fixed in the prompt in
+  November and the fallback had its own copy of the mistake.
+- **Core appeared in every session**, putting it on up to seven consecutive days and
+  breaking the consecutive-day principle six times in one week. Every other session now.
+- **Arms got no direct work at all** — the accessory list filled with chest and shoulder
+  work and squeezed them out. One arm accessory is now picked first on each push and pull
+  day. The first attempt put the whole arm list first and produced a push day of one bench
+  press and three tricep pushdowns: an arm slot became an arm session, which is worse than
+  the bug.
+- **An anchor landed on every session regardless of pattern**, so Lateral Raise appeared on
+  the pull day and put Shoulders on consecutive days. An anchor is a lift that must appear
+  twice in a week, not one that belongs in every session.
+
+Rear delts also left the pull day. Rear delts after a pressing day is ordinary good
+practice, but the principles work at group level and "Shoulders on consecutive days" is
+something they report. A fallback has no business breaking a rule the real planner is held
+to, and the honest fix is for the basic plan to stay basic rather than for the principle to
+grow a special case it cannot check.
