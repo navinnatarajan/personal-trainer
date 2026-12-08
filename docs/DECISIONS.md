@@ -1507,3 +1507,40 @@ Three consequences worth stating:
   for once a day and `logWeight` has no date to write to. Showing "today's weight" under
   Saturday's card would be a control that lies about what it does, so it is absent instead.
   Back-filling a weigh-in is a separate feature, not a side effect of this fix.
+
+## The strength section was the same eight rows, twice
+
+**2026-12-08** — Noticed from use: the tabbed detail panel and the frequency bar chart were
+both *one row per muscle group*. The panel carried the lift, its weight and its growth for
+two or three groups at a time; the chart carried frequency for all eight. Half the
+information was behind a tap, the other half was somewhere else, and nothing on screen
+explained why they were separate things.
+
+Merged into one table. Every group, always visible, with **sessions, strength and growth on
+the same line** — which is the shape the user proposed and is better than either half:
+
+```
+Back + Arms
+  Back       Wide Grip Lat Pulldown   140   −5 lb · best 155   ▓▓▓▌ ·|  1 /2
+  Biceps     Incline DB Curl           20   held · best 22.5   ▓▓▓▓▓·|  0.8/1
+  Triceps    Tricep Extension          70   −10 lb · best 80   ▓▓▓▓▓·|  0.8/1
+```
+
+Three consequences, each a small improvement that fell out rather than being designed:
+
+- **The tab state is gone**, and so is the "open the worst column first" heuristic that
+  existed to make a hidden panel useful. Nothing is hidden, so nothing needs choosing.
+- **The three cards stopped being buttons.** The panel they opened no longer exists, and a
+  control that looks pressable and does nothing is worse than a card that never pretended.
+  They stay as the rollup, which is the job they were actually doing.
+- **The screen is no longer a client component.** That selection was the only state it
+  held, so Review renders on the server now — one less JavaScript bundle on the slowest
+  screen in the app.
+
+The thirds-of-the-body grouping survives as the table's section headings rather than as
+tabs. That grouping is the reason the section exists — the original ask was to stop
+building a back without a chest — and a flat list of eight makes that as hard to see as no
+grouping at all.
+
+The peak is printed only where the lift is below it. Beside a lift already at its best it
+says the same thing twice.

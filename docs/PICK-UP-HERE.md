@@ -1,4 +1,4 @@
-# Pick up here — 2026-12-07
+# Pick up here — 2026-12-08
 
 Everything below is committed and pushed; nothing is half-built.
 
@@ -12,6 +12,12 @@ Everything below is committed and pushed; nothing is half-built.
 | Deployed | `main` → Vercel |
 
 ## Read this first
+
+**Next up: the coach engine validation.** He is writing a document of coaching rules to run
+the engine against. Nothing to build until it arrives — the job will be reading his rules
+against `lib/coach/principles.ts`, `lib/coach/rules.ts` and the system prompt, and saying
+honestly which are already enforced, which are only described, and which conflict.
+
 
 **Week 15 is a draft waiting for review**, regenerated 7 Dec with Friday at 30 min for the
 hotel gym and PT entered as structured data rather than prose. Mon prefilled / Wed upper /

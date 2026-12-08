@@ -37,8 +37,8 @@ let text: string[] = [];
 let groups: MuscleGroupSummary[] = [];
 let performed: ReturnType<typeof performedSessionGroups> = [];
 let availableGroups: string[] = [];
-/** Just the open detail panel, so assertions about it are not fooled by the rest. */
-let panel = "";
+/** The merged group table, so assertions about it are not fooled by the cards. */
+let table = "";
 
 beforeAll(async () => {
   const e = env();
@@ -116,12 +116,11 @@ beforeAll(async () => {
     .map((x) => x.trim())
     .filter(Boolean);
 
-  // The detail panel only. The frequency bars now print every muscle group's name, so
-  // searching the whole document for a group name no longer means "this group is open" —
-  // which is exactly how one assertion below started passing for the wrong reason.
-  const panelStart = html.indexOf("border border-sage bg-card p-2.5");
-  const panelEnd = html.indexOf("Sessions a week, against target");
-  panel = panelStart >= 0 && panelEnd > panelStart ? html.slice(panelStart, panelEnd) : "";
+  // The table only. The three summary cards also print weights and deltas, so searching
+  // the whole document would let a card satisfy an assertion meant for a row.
+  const tableStart = html.indexOf("Back + Arms</p>");
+  const tableEnd = html.indexOf("Tick is the target");
+  table = tableStart >= 0 && tableEnd > tableStart ? html.slice(tableStart, tableEnd) : "";
 
   // Printed so a human can read what the screen actually says, which is the half of this
   // that no assertion covers.
@@ -152,7 +151,7 @@ describe("the three strength cards", () => {
 
 describe("frequency against target", () => {
   it("is drawn as bars, not printed as sentences", () => {
-    expect(html).toContain("Sessions a week, against target");
+    expect(html).toContain("Tick is the target");
     // The phrasing the written findings use. One or the other, never both.
     expect(html).not.toMatch(/averaged .* against a target of/);
   });
@@ -163,11 +162,39 @@ describe("frequency against target", () => {
     expect(html).not.toMatch(/your principles/i);
   });
 
-  it("marks the target on every track and counts how many are met", () => {
+  it("marks the target on every row's track", () => {
     const rows = groupFrequency({ performed, weeks: 4, availableGroups });
     expect(rows.length).toBeGreaterThan(0);
-    expect(html).toContain(`${rows.filter((r) => r.met).length}/${rows.length} on target`);
     expect((html.match(/left:70%|left: ?70%/g) ?? []).length).toBe(rows.length);
+  });
+
+  // The merge this test file exists to guard: a tabbed panel and a bar chart were the same
+  // eight rows twice, half of them behind a tap.
+  it("renders each muscle group exactly once", () => {
+    for (const g of groups) {
+      if (!availableGroups.includes(g.group)) continue;
+      // Matched on the row's own class, not a bare name: the column heading
+      // "Chest + Shoulders" starts with "Chest" and counted as a second Chest row.
+      const hits = table.split(`text-bone">${g.group}`).length - 1;
+      expect(hits, g.group).toBe(1);
+    }
+  });
+
+  it("puts sessions, strength and growth on the same row", () => {
+    const withLift = groups.filter((g) => g.starred?.latestWeight != null);
+    expect(withLift.length).toBeGreaterThan(0);
+    for (const g of withLift) {
+      const i = table.indexOf(`text-bone">${g.group}`);
+      expect(i, g.group).toBeGreaterThanOrEqual(0);
+      // The row ends where the next one begins, or at the end of the table.
+      const nextRow = table.indexOf("rounded-[10px] bg-surface-2", i);
+      const row = table.slice(i, nextRow > i ? nextRow : table.length);
+      const freq = groupFrequency({ performed, weeks: 4, availableGroups }).find(
+        (f) => f.group === g.group,
+      );
+      expect(row, g.group).toContain(String(g.starred!.latestWeight));
+      if (freq) expect(row, g.group).toContain(`/${freq.target}`);
+    }
   });
 });
 
@@ -226,28 +253,28 @@ describe("the section order and the folded callouts", () => {
   // The reason the peak is on the page at all. Two of the three cards have a non-positive
   // start-to-now delta while every one of those lifts was rebuilt from a layoff; without
   // the peak and the shape, the screen would report a comeback as a failure.
-  it("states the peak in the panel for any open lift below its best", () => {
-    expect(panel.length).toBeGreaterThan(0);
-    const open = groups.filter(
+  it("states the peak for any lift below its best", () => {
+    expect(table.length).toBeGreaterThan(0);
+    const below = groups.filter(
       (g) =>
-        panel.includes(`>${g.group}<`) &&
         g.starred &&
         g.starred.peakWeight !== null &&
         g.starred.latestWeight !== null &&
         g.starred.peakWeight > g.starred.latestWeight,
     );
-    for (const g of open) expect(panel).toContain(`best ${g.starred!.peakWeight}`);
+    expect(below.length).toBeGreaterThan(0);
+    for (const g of below) expect(table).toContain(`best ${g.starred!.peakWeight}`);
   });
 
-  it("says so plainly when an open lift is at its best", () => {
+  // The peak is noise where the lift is already at it: a growth figure beside "best 270"
+  // when 270 is today's number says the same thing twice.
+  it("omits the peak for a lift already at its best", () => {
     const atPeak = groups.filter(
-      (g) =>
-        panel.includes(`>${g.group}<`) &&
-        g.starred &&
-        g.starred.peakWeight !== null &&
-        g.starred.peakWeight === g.starred.latestWeight,
+      (g) => g.starred && g.starred.peakWeight !== null && g.starred.peakWeight === g.starred.latestWeight,
     );
-    if (atPeak.length > 0) expect(panel).toContain("your best yet");
+    for (const g of atPeak) {
+      expect(table).not.toContain(`best ${g.starred!.peakWeight} `);
+    }
   });
 
   // The peak must reach the card too, as the dashed reference line on the sparkline —
@@ -259,6 +286,14 @@ describe("the section order and the folded callouts", () => {
   it("never prints a bare zero delta, which reads as missing data", () => {
     expect(html).not.toContain("+0 lb");
     expect(html).toContain("held");
+  });
+
+  // The cards stopped being tabs when the panel they opened merged into the table. A
+  // control that looks pressable and does nothing is worse than a card that does not
+  // pretend to be one.
+  it("leaves the three cards as summaries rather than controls", () => {
+    expect(html).not.toContain("aria-pressed");
+    expect(html).not.toContain("<button");
   });
 });
 

@@ -1,7 +1,11 @@
-"use client";
-
-import { useState } from "react";
-
+/*
+ * Not a client component any more.
+ *
+ * The only state this screen ever held was which of the three cards was selected, and the
+ * panel that selection opened has merged into the table — so there is nothing interactive
+ * left. It renders on the server now, which is one less JavaScript bundle on the slowest
+ * screen in the app.
+ */
 import { chartBounds, plotPoints, type Consistency } from "@/lib/lift/review";
 import type { MuscleGroupSummary } from "@/lib/coach/muscle-balance";
 import {
@@ -64,81 +68,6 @@ function Verdict({
           {r}
         </span>
       ))}
-    </div>
-  );
-}
-
-/**
- * Weekly frequency against target, one row per muscle group.
- *
- * Replaces eight sentences of the form "Chest averaged 1.3 sessions a week against a
- * target of 2". The bar says the same thing at a glance, and it is the same numbers —
- * `groupFrequency` and the written findings are built from one source.
- *
- * Deliberately not headed "your principles": the targets are the app's, the same for
- * everybody, and calling them the user's implied they had set them.
- */
-function FrequencyBars({ rows }: { rows: GroupFrequency[] }) {
-  if (rows.length === 0) return null;
-  return (
-    <div className="mt-1.5 rounded-[16px] border border-line bg-card p-3.5">
-      <div className="flex items-baseline justify-between">
-        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-steel">
-          Sessions a week, against target
-        </span>
-        <span className="font-mono text-[9.5px] text-steel">
-          {rows.filter((r) => r.met).length}/{rows.length} on target
-        </span>
-      </div>
-
-      <div className="mt-2.5 flex flex-col gap-1.5">
-        {rows.map((r) => {
-          // Scaled so the target tick sits at 70% of the track: a bar that hit the end of
-          // its track at target could never show exceeding it, and training a group three
-          // times a week is a real and good thing to be able to see.
-          const full = (r.target / 0.7) || 1;
-          const pct = Math.min(100, (r.perWeek / full) * 100);
-          const tone = r.met
-            ? "bg-moss"
-            : r.perWeek === 0
-              ? "bg-alert"
-              : "bg-clay";
-          return (
-            <div key={r.group} className="grid grid-cols-[66px_1fr_30px] items-center gap-2">
-              <span
-                className={`truncate text-[11.5px] leading-tight ${
-                  r.tier === "primary" ? "font-semibold text-bone" : "text-muted"
-                }`}
-              >
-                {r.group}
-              </span>
-              <span className="relative block h-[7px] rounded-full bg-surface-2">
-                <span
-                  className={`absolute left-0 top-0 h-full rounded-full ${tone}`}
-                  style={{ width: `${pct}%` }}
-                />
-                {/* The target, as a tick on the track rather than a number in a sentence. */}
-                <span
-                  className="absolute top-[-2px] h-[11px] w-[1.5px] bg-bone/70"
-                  style={{ left: "70%" }}
-                />
-              </span>
-              <span
-                className={`text-right font-mono text-[10.5px] tabular-nums ${
-                  r.met ? "text-moss" : "text-steel"
-                }`}
-              >
-                {r.perWeek}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      <p className="mt-2 font-mono text-[9.5px] leading-snug text-steel">
-        Tick is the target: {PRIMARY_TARGET}× a week for the big groups,{" "}
-        {SECONDARY_TARGET}× for arms, core and glutes.
-      </p>
     </div>
   );
 }
@@ -220,6 +149,145 @@ function Spark({
   );
 }
 
+/**
+ * One row per muscle group: how often, how heavy, how much heavier than when it started.
+ *
+ * This replaces two blocks that were the same eight rows rendered twice. A tabbed detail
+ * panel showed two or three groups with their lift, weight and growth; a separate bar chart
+ * showed all eight with their frequency. Both were per-group tables, so half the
+ * information was behind a tap and the other half was in a different place.
+ *
+ * Merged, there is no tab state and nothing hidden: sessions, strength and growth sit on
+ * the same line, for every group, at once.
+ *
+ * Still grouped into thirds of the body rather than listed flat, because that grouping is
+ * the reason this section exists — the ask was to stop building a back without a chest, and
+ * a flat alphabetical list of eight makes that exactly as hard to see as no grouping at all.
+ */
+function GroupTable({
+  groups,
+  frequency,
+}: {
+  groups: MuscleGroupSummary[];
+  frequency: GroupFrequency[];
+}) {
+  const byGroup = new Map(groups.map((g) => [g.group, g]));
+  const freqOf = new Map(frequency.map((f) => [f.group, f]));
+
+  return (
+    <div className="mt-1.5 flex flex-col gap-2">
+      {COLUMNS.map((c) => {
+        const rows = c.groups.filter((g) => byGroup.has(g) || freqOf.has(g));
+        if (rows.length === 0) return null;
+        return (
+          <div key={c.title} className="rounded-[16px] border border-line bg-card p-2.5">
+            <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-steel">
+              {c.title}
+            </p>
+            <div className="flex flex-col gap-1.5">
+              {rows.map((name) => (
+                <GroupRow
+                  key={name}
+                  summary={byGroup.get(name) ?? null}
+                  freq={freqOf.get(name) ?? null}
+                  name={name}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+
+      <p className="font-mono text-[9.5px] leading-snug text-steel">
+        Tick is the target: {PRIMARY_TARGET}× a week for the big groups, {SECONDARY_TARGET}×
+        for arms, core and glutes. Growth is against the first weight ever logged.
+      </p>
+    </div>
+  );
+}
+
+function GroupRow({
+  name,
+  summary,
+  freq,
+}: {
+  name: string;
+  summary: MuscleGroupSummary | null;
+  freq: GroupFrequency | null;
+}) {
+  const st = summary?.starred ?? null;
+  const d = deltaLabel(st?.gainLbs ?? null);
+
+  // Scaled so the target tick sits at 70% of the track: a bar that filled at target could
+  // never show exceeding it, and training a group three times a week is a real and good
+  // thing to be able to see.
+  const perWeek = freq?.perWeek ?? 0;
+  const target = freq?.target ?? 0;
+  const full = target ? target / 0.7 : 1;
+  const pct = Math.min(100, (perWeek / full) * 100);
+  const tone = freq?.met ? "bg-moss" : perWeek === 0 ? "bg-alert" : "bg-clay";
+
+  return (
+    <div className="rounded-[10px] bg-surface-2 px-2.5 py-2">
+      <div className="flex items-start gap-2">
+        <span
+          className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${statusColour(
+            summary?.daysSinceTrained ?? null,
+            summary?.neverTrained ?? true,
+          )}`}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold leading-tight text-bone">
+            {name}
+            {summary?.stalled.length ? (
+              <span className="ml-1.5 font-mono text-[9px] uppercase tracking-[0.08em] text-clay">
+                stalled
+              </span>
+            ) : null}
+          </span>
+          <span className="block truncate font-mono text-[10.5px] text-steel">
+            {st ? shortLift(st.name) : "no lift logged"}
+          </span>
+        </span>
+        <span className="shrink-0 text-right">
+          <span className="block font-mono text-[15px] font-semibold tabular-nums leading-tight text-bone">
+            {st?.latestWeight ?? (st ? "find it" : "—")}
+          </span>
+          <span className={`block font-mono text-[10px] font-bold leading-tight ${d.tone}`}>
+            {d.text}
+            {/* The peak, only where it adds something: a lift below its best is the case a
+                bare growth number reads as failure. */}
+            {st?.peakWeight != null && st.latestWeight != null && st.peakWeight > st.latestWeight
+              ? ` · best ${st.peakWeight}`
+              : ""}
+          </span>
+        </span>
+      </div>
+
+      <div className="mt-1.5 flex items-center gap-2">
+        <span className="relative block h-[7px] flex-1 rounded-full bg-card">
+          <span
+            className={`absolute left-0 top-0 h-full rounded-full ${tone}`}
+            style={{ width: `${pct}%` }}
+          />
+          <span
+            className="absolute top-[-2px] h-[11px] w-[1.5px] bg-bone/70"
+            style={{ left: "70%" }}
+          />
+        </span>
+        <span
+          className={`w-[44px] shrink-0 text-right font-mono text-[10px] tabular-nums ${
+            freq?.met ? "text-moss" : "text-steel"
+          }`}
+        >
+          {perWeek}
+          <span className="text-steel">/{target || "—"}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** `+40`, `−5`, or `held` — never a bare 0, which reads as missing data. */
 function deltaLabel(gain: number | null): { text: string; tone: string } {
   if (gain === null) return { text: "—", tone: "text-steel" };
@@ -278,15 +346,6 @@ export function ReviewScreen({
 
   // The column in the worst state opens first, so the panel always has content and what
   // needs attention is what you see.
-  const severity = (c: (typeof COLUMNS)[number]) => {
-    const mine = c.groups.map((g) => byGroup.get(g)).filter((g) => g !== undefined);
-    if (mine.some((g) => g!.neverTrained)) return 1000;
-    return Math.max(...mine.map((g) => g!.daysSinceTrained ?? 0));
-  };
-  const [tab, setTab] = useState(() =>
-    COLUMNS.reduce((best, c, i) => (severity(c) > severity(COLUMNS[best]) ? i : best), 0),
-  );
-
   const maxWeek = Math.max(1, ...consistency.weeks.map((w) => w.logged + w.attendance));
   const wBounds = chartBounds(weights.map((w) => w.lbs), 6);
   const fBounds = chartBounds(bodyFat.map((b) => b.pct), 2);
@@ -325,7 +384,7 @@ export function ReviewScreen({
           as the colour of the bar, which is all the attention it was earning.
         */}
         <div className="grid grid-cols-3 gap-1.5">
-          {COLUMNS.map((c, i) => {
+          {COLUMNS.map((c) => {
             const mine = c.groups.map((g) => byGroup.get(g)).filter((g) => g !== undefined);
             const anyNever = mine.some((g) => g!.neverTrained);
             const trained = mine
@@ -345,15 +404,18 @@ export function ReviewScreen({
               null;
             const d = deltaLabel(head?.gainLbs ?? null);
 
+            /*
+              A summary, not a control.
+              
+              It was a tab that opened a per-group panel. The panel has merged into the
+              table below, where every group is visible at once, so there is nothing left
+              to select — and a button that looks pressable and does nothing is worse than
+              a card that does not pretend to.
+            */
             return (
-              <button
+              <div
                 key={c.title}
-                type="button"
-                onClick={() => setTab(i)}
-                aria-pressed={tab === i}
-                className={`flex flex-col gap-1 rounded-[14px] border px-2 pb-2 pt-2.5 text-left ${
-                  tab === i ? "border-sage bg-surface-2" : "border-line bg-card"
-                }`}
+                className="flex flex-col gap-1 rounded-[14px] border border-line bg-card px-2 pb-2 pt-2.5 text-left"
               >
                 <span className={`h-1 w-full rounded-sm ${colour}`} />
                 <span className="mt-0.5 text-[11.5px] font-semibold leading-tight text-bone">
@@ -381,75 +443,12 @@ export function ReviewScreen({
                     <span className="font-normal text-steel"> from {head.startWeight}</span>
                   )}
                 </span>
-              </button>
+              </div>
             );
           })}
         </div>
 
-        <div className="mt-1.5 flex flex-col gap-1.5 rounded-[14px] border border-sage bg-card p-2.5">
-          {COLUMNS[tab].groups
-            .map((g) => byGroup.get(g))
-            .filter((g) => g !== undefined)
-            .map((g) => {
-              const st = g!.starred;
-              const d = deltaLabel(st?.gainLbs ?? null);
-              return (
-                <div key={g!.group} className="rounded-[10px] bg-surface-2 px-2.5 py-2">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${statusColour(
-                        g!.daysSinceTrained,
-                        g!.neverTrained,
-                      )}`}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-semibold leading-tight text-bone">
-                        {g!.group}
-                      </span>
-                      <span className="block truncate font-mono text-[10.5px] text-steel">
-                        {st ? shortLift(st.name) : "no lift logged"}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className="font-mono text-[15px] font-semibold tabular-nums text-bone">
-                        {st?.latestWeight ?? (st ? "find it" : "—")}
-                      </span>
-                      <span className={`block font-mono text-[10px] font-bold ${d.tone}`}>
-                        {d.text}
-                      </span>
-                    </span>
-                  </div>
-
-                  {/* The sentence the card has no room for, and the only place the dates
-                      appear. Written from the series so it cannot disagree with the chart. */}
-                  {st && st.series.length > 1 && (
-                    <p className="mt-1.5 text-[11.5px] leading-snug text-muted">
-                      {st.startWeight} lb on {st.startDate!.slice(5)} → {st.latestWeight} lb
-                      now
-                      {st.peakWeight !== null && st.peakWeight !== st.latestWeight
-                        ? `, best ${st.peakWeight}`
-                        : st.peakWeight !== null
-                          ? ", your best yet"
-                          : ""}
-                      {st.sessions ? ` · ${st.sessions} sessions` : ""}
-                    </p>
-                  )}
-                  {st && st.series.length === 1 && (
-                    <p className="mt-1.5 text-[11.5px] leading-snug text-muted">
-                      One session at {st.latestWeight} lb — no trend yet.
-                    </p>
-                  )}
-                  {st && st.series.length === 0 && (
-                    <p className="mt-1.5 text-[11.5px] leading-snug text-muted">
-                      Never logged. {shortLift(st.name)} is the lift to start with.
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-        </div>
-
-        <FrequencyBars rows={frequency} />
+        <GroupTable groups={groups} frequency={frequency} />
 
         {/* The neglect callouts are recommendations, so they sit inside the verdict
             rather than above it as a third stack of prose. */}
