@@ -7,6 +7,8 @@
  * screen in the app.
  */
 import { chartBounds, plotPoints, type Consistency } from "@/lib/lift/review";
+import { Spark } from "@/components/spark";
+import { GroupDetail } from "@/components/group-detail";
 import type { MuscleGroupSummary } from "@/lib/coach/muscle-balance";
 import {
   PRIMARY_TARGET,
@@ -69,83 +71,6 @@ function Verdict({
         </span>
       ))}
     </div>
-  );
-}
-
-/**
- * A sparkline of top-set weight, oldest to newest.
- *
- * This is what makes a negative delta readable. The real Lat Pulldown history runs 145,
- * 150, 150, 155, 120, 140, 140, 140 — "down 5 since August" is arithmetically true and
- * tells you nothing; the shape tells you there was a layoff and a rebuild. The peak is
- * marked for the same reason: it is where the lift is heading back to.
- */
-function Spark({
-  series,
-  peak,
-  height = 30,
-}: {
-  series: Array<{ date: string; weight: number }>;
-  peak: number | null;
-  height?: number;
-}) {
-  if (series.length < 2) {
-    return (
-      <div
-        className="flex items-center justify-center font-mono text-[9px] text-steel"
-        style={{ height }}
-      >
-        {series.length === 1 ? "first session" : "no history"}
-      </div>
-    );
-  }
-
-  const W = 100;
-  const H = height;
-  const values = series.map((p) => p.weight);
-  // Null only when there is nothing to plot, which the guard above already excluded.
-  const b = chartBounds(values, 5);
-  if (!b) return null;
-  const pts = plotPoints(values, b, W, H);
-  const last = series[series.length - 1];
-  const lastX = W;
-  const lastY = H - ((last.weight - b.lo) / Math.max(1, b.hi - b.lo)) * H;
-  const peakY =
-    peak !== null ? H - ((peak - b.lo) / Math.max(1, b.hi - b.lo)) * H : null;
-
-  return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="none"
-      className="w-full"
-      style={{ height }}
-      aria-hidden="true"
-    >
-      {peakY !== null && peak !== last.weight && (
-        <line
-          x1="0"
-          x2={W}
-          y1={peakY}
-          y2={peakY}
-          stroke="currentColor"
-          strokeWidth="0.5"
-          strokeDasharray="2 2"
-          className="text-steel"
-          vectorEffect="non-scaling-stroke"
-        />
-      )}
-      <polyline
-        points={pts}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        className="text-sage"
-        vectorEffect="non-scaling-stroke"
-      />
-      <circle cx={lastX} cy={lastY} r="2.5" className="fill-bone" />
-    </svg>
   );
 }
 
@@ -227,9 +152,17 @@ function GroupRow({
   const pct = Math.min(100, (perWeek / full) * 100);
   const tone = freq?.met ? "bg-moss" : perWeek === 0 ? "bg-alert" : "bg-clay";
 
+  const lifts = summary?.lifts ?? [];
+
   return (
-    <div className="rounded-[10px] bg-surface-2 px-2.5 py-2">
-      <div className="flex items-start gap-2">
+    /*
+      `details` rather than component state: the open/closed half needs no JavaScript, so
+      only the lift picker inside is a client component. The row is still a row — it just
+      has more underneath it for anyone who taps.
+    */
+    <details className="group rounded-[10px] bg-surface-2 px-2.5 py-2">
+      <summary className="flex cursor-pointer list-none flex-col">
+        <span className="flex w-full items-start gap-2">
         <span
           className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${statusColour(
             summary?.daysSinceTrained ?? null,
@@ -252,6 +185,13 @@ function GroupRow({
         <span className="shrink-0 text-right">
           <span className="block font-mono text-[15px] font-semibold tabular-nums leading-tight text-bone">
             {st?.latestWeight ?? (st ? "find it" : "—")}
+            {/* The only affordance saying there is more here, and absent when there is
+                not — a chevron on a row that opens to nothing is a worse lie than none. */}
+            {lifts.length > 0 && (
+              <span className="ml-1 font-mono text-[9px] font-normal text-steel group-open:hidden">
+                ▾
+              </span>
+            )}
           </span>
           <span className={`block font-mono text-[10px] font-bold leading-tight ${d.tone}`}>
             {d.text}
@@ -262,29 +202,32 @@ function GroupRow({
               : ""}
           </span>
         </span>
-      </div>
+        </span>
 
-      <div className="mt-1.5 flex items-center gap-2">
-        <span className="relative block h-[7px] flex-1 rounded-full bg-card">
+        <span className="mt-1.5 flex w-full items-center gap-2">
+          <span className="relative block h-[7px] flex-1 rounded-full bg-card">
+            <span
+              className={`absolute left-0 top-0 h-full rounded-full ${tone}`}
+              style={{ width: `${pct}%` }}
+            />
+            <span
+              className="absolute top-[-2px] h-[11px] w-[1.5px] bg-bone/70"
+              style={{ left: "70%" }}
+            />
+          </span>
           <span
-            className={`absolute left-0 top-0 h-full rounded-full ${tone}`}
-            style={{ width: `${pct}%` }}
-          />
-          <span
-            className="absolute top-[-2px] h-[11px] w-[1.5px] bg-bone/70"
-            style={{ left: "70%" }}
-          />
+            className={`w-[44px] shrink-0 text-right font-mono text-[10px] tabular-nums ${
+              freq?.met ? "text-moss" : "text-steel"
+            }`}
+          >
+            {perWeek}
+            <span className="text-steel">/{target || "—"}</span>
+          </span>
         </span>
-        <span
-          className={`w-[44px] shrink-0 text-right font-mono text-[10px] tabular-nums ${
-            freq?.met ? "text-moss" : "text-steel"
-          }`}
-        >
-          {perWeek}
-          <span className="text-steel">/{target || "—"}</span>
-        </span>
-      </div>
-    </div>
+      </summary>
+
+      {lifts.length > 0 && <GroupDetail lifts={lifts} />}
+    </details>
   );
 }
 

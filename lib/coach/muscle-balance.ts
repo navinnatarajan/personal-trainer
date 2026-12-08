@@ -76,6 +76,15 @@ export interface MuscleGroupSummary {
   daysSinceTrained: number | null;
   neverTrained: boolean;
   starred: StarredLift | null;
+  /**
+   * Every lift in this group that has been performed, the representative one first.
+   *
+   * `starred` is the one the summary line shows; this is the set the user can switch
+   * between. Chest defaults to Incline Bench but Flat Bench is the more interesting number
+   * some weeks, and the app had no way to show it — a group's progress was whatever single
+   * lift the derivation happened to pick.
+   */
+  lifts: StarredLift[];
   /** Lifts in this group that have earned an increase. */
   earned: string[];
   /** Lifts held at the same weight across three or more sessions. */
@@ -163,6 +172,25 @@ export function summariseMuscleGroups(input: {
       daysSinceTrained: lastDate ? daysBetween(lastDate, today) : null,
       neverTrained: sessions.length === 0,
       starred: anchor ? starredLift(anchor, sessions, progById.get(anchor.id)) : null,
+      lifts: inGroup
+        // Only lifts with history: a picker offering a name with no line behind it is a
+        // dead option, and "find it" already covers the never-performed case on the row.
+        .filter((e) => sessions.some((x) => x.exerciseId === e.id))
+        .map((e) => ({
+          exercise: e,
+          sets: sessions
+            .filter((x) => x.exerciseId === e.id)
+            .reduce((a, x) => a + x.sets.length, 0),
+        }))
+        .sort(
+          (a, b) =>
+            // The representative first, then by how much work is behind it — the order a
+            // person would expect the options in.
+            Number(b.exercise.id === anchor?.id) - Number(a.exercise.id === anchor?.id) ||
+            b.sets - a.sets ||
+            a.exercise.name.localeCompare(b.exercise.name),
+        )
+        .map((x) => starredLift(x.exercise, sessions, progById.get(x.exercise.id))),
       earned,
       stalled: inGroup
         .filter((e) => isStalled(e.id, sessions, progById.get(e.id)))

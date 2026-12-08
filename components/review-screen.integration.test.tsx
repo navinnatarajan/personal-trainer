@@ -198,6 +198,50 @@ describe("frequency against target", () => {
   });
 });
 
+/**
+ * Expanding a group row.
+ *
+ * The row reports one lift — the representative one — and that was the whole picture a
+ * group had, even though the derivation always knew about every lift in it.
+ */
+describe("a group row opens onto its lifts", () => {
+  it("offers a picker wherever a group has more than one lift with history", () => {
+    const multi = groups.filter((g) => g.lifts.length > 1);
+    expect(multi.length).toBeGreaterThan(0);
+    for (const g of multi) {
+      for (const l of g.lifts) {
+        expect(table, `${g.group}/${l.name}`).toContain(l.name.replace(/\s*\(.*\)$/, ""));
+      }
+    }
+  });
+
+  it("leads with the representative lift, which is what the row's summary is about", () => {
+    for (const g of groups) {
+      if (!g.lifts.length) continue;
+      expect(g.lifts[0].name, g.group).toBe(g.starred!.name);
+    }
+  });
+
+  it("draws a line per group that has one, on top of the three card sparklines", () => {
+    const withHistory = groups.filter((g) => g.lifts.length > 0).length;
+    // Three cards plus one chart per expandable group. Every lift's chart is rendered;
+    // the picker chooses which is shown.
+    expect((html.match(/polyline/g) ?? []).length).toBeGreaterThanOrEqual(3 + withHistory);
+  });
+
+  it("shows no chevron on a group with nothing logged", () => {
+    const empty = groups.filter((g) => g.lifts.length === 0);
+    for (const g of empty) {
+      const i = table.indexOf(`text-bone">${g.group}`);
+      if (i < 0) continue;
+      const nextRow = table.indexOf("rounded-[10px] bg-surface-2", i);
+      const row = table.slice(i, nextRow > i ? nextRow : table.length);
+      // A chevron on a row that opens to nothing is a worse lie than no affordance.
+      expect(row, g.group).not.toContain("▾");
+    }
+  });
+});
+
 describe("the section order and the folded callouts", () => {
   it("leads with outcomes and follows with behaviours", () => {
     const out = text.findIndex((t) => t.startsWith("Outcomes"));
@@ -290,10 +334,12 @@ describe("the section order and the folded callouts", () => {
 
   // The cards stopped being tabs when the panel they opened merged into the table. A
   // control that looks pressable and does nothing is worse than a card that does not
-  // pretend to be one.
+  // pretend to be one. The buttons that DO exist now are the lift pickers inside an
+  // expanded row, which is why this checks the cards specifically.
   it("leaves the three cards as summaries rather than controls", () => {
-    expect(html).not.toContain("aria-pressed");
-    expect(html).not.toContain("<button");
+    const cards = html.slice(0, html.indexOf("Back + Arms</p>"));
+    expect(cards).not.toContain("<button");
+    expect(cards).not.toContain("aria-pressed");
   });
 });
 

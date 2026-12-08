@@ -399,3 +399,58 @@ describe("the peak and the series, which stop a layoff reading as a failure", ()
     expect(none.latestWeight).toBeNull();
   });
 });
+
+describe("every lift in a group, for the picker", () => {
+  const history = [
+    sess("bench", "2026-08-24", 115),
+    sess("bench", "2026-11-27", 125),
+    sess("fly", "2026-09-01", 50),
+    sess("fly", "2026-11-20", 60),
+    sess("fly", "2026-11-28", 60),
+  ];
+  const chest = () =>
+    summariseMuscleGroups({
+      exercises: EX,
+      history,
+      progression: [],
+      today: TODAY,
+      windowWeeks: 4,
+    }).find((g) => g.group === "Chest")!;
+
+  it("puts the representative lift first, whatever its volume", () => {
+    // Cable Fly has more sets; Incline Bench is the marked anchor and leads anyway,
+    // because it is the one the row's summary line is about.
+    const got = chest();
+    expect(got.lifts.map((l) => l.name)).toEqual(["Incline Bench (BB)", "Cable Fly"]);
+    expect(got.starred!.name).toBe("Incline Bench (BB)");
+  });
+
+  it("gives each lift its own series and baseline", () => {
+    const [bench, fly] = chest().lifts;
+    expect(bench.series.map((x) => x.weight)).toEqual([115, 125]);
+    expect(bench.startWeight).toBe(115);
+    expect(bench.gainLbs).toBe(10);
+    expect(fly.series.map((x) => x.weight)).toEqual([50, 60, 60]);
+    expect(fly.startWeight).toBe(50);
+    expect(fly.gainLbs).toBe(10);
+  });
+
+  it("omits a lift that has never been performed", () => {
+    // A picker option with no line behind it is a dead option.
+    const names = chest().lifts.map((l) => l.name);
+    expect(names).not.toContain("Chest Press (Hammer)");
+    expect(chest().lifts.every((l) => l.series.length > 0)).toBe(true);
+  });
+
+  it("is empty for a group with no history at all", () => {
+    const core = summariseMuscleGroups({
+      exercises: EX,
+      history,
+      progression: [],
+      today: TODAY,
+      windowWeeks: 4,
+    }).find((g) => g.group === "Core")!;
+    expect(core.lifts).toEqual([]);
+    expect(core.neverTrained).toBe(true);
+  });
+});

@@ -1544,3 +1544,38 @@ grouping at all.
 
 The peak is printed only where the lift is below it. Beside a lift already at its best it
 says the same thing twice.
+
+## A group row opens onto all of its lifts
+
+**2026-12-08** — The row reports one lift, the representative one, and that was the whole
+picture a group had — even though `summariseMuscleGroups` always knew about every lift in
+it. Chest's representative is Incline Bench, but Flat Bench is the more interesting number
+some weeks, and Shoulders has a real question between Lateral Raise and DB Shoulder Press.
+
+Each row is now a `details` that opens onto a lift picker, a sparkline of the selected
+lift, its baseline sentence and what progression prescribes next. Live, with no invented
+options:
+
+```
+Chest      default "Incline Bench (BB)"   also Cable Fly / Pec Deck, Chest Press, Flat Bench
+Shoulders  default "Lateral Raise"        also DB Shoulder Press, Rear Delt Fly, Face Pull
+```
+
+Four decisions inside it:
+
+- **Only lifts with history appear.** A picker option with no line behind it is a dead
+  option, and the "find it" state on the row already covers a lift never performed.
+- **The representative lift leads**, whatever its volume. Cable Fly has more recent sets
+  than Incline Bench in Chest, but the row's summary line is about the representative one,
+  so the picker opening on anything else would contradict the number directly above it.
+- **The chevron only appears where there is something to open.** On a group with nothing
+  logged — Core — the row stays flat. An affordance on a row that opens to nothing is a
+  worse lie than no affordance.
+- **`details` for the open/closed half, a client component only for the picker.** Review
+  stopped being a client component when the old tab state went away, and this trades a
+  little of that back on purpose: a chart you can switch needs state somewhere, and a
+  sixty-line leaf is cheaper to understand than a CSS-only radio-and-`:has()` contraption
+  doing the same job invisibly.
+
+`Spark` moved to `components/spark.tsx` so the server rows and the client leaf can share
+one chart rather than growing two.
