@@ -160,8 +160,24 @@ function GroupRow({
       only the lift picker inside is a client component. The row is still a row — it just
       has more underneath it for anyone who taps.
     */
-    <details className="group rounded-[10px] bg-surface-2 px-2.5 py-2">
-      <summary className="flex cursor-pointer list-none flex-col">
+    <details
+      /*
+        `name` makes these an exclusive accordion natively: opening one closes the rest,
+        with no shared state and no JavaScript. Where a browser does not support it the
+        fallback is several rows open at once, which is simply the previous behaviour —
+        degraded, not broken.
+      */
+      name="muscle-group"
+      className="group rounded-[10px] bg-surface-2 px-2.5 py-2"
+    >
+      {/*
+        The summary keeps its default `display`. It had Tailwind's `flex`, and changing a
+        summary's display stops iOS Safari toggling the details at all — it worked on a
+        laptop and did nothing on a phone. The layout lives in the span inside instead;
+        `.disclosure` hides the marker across all three engines.
+      */}
+      <summary className="disclosure">
+        <span className="flex w-full flex-col">
         <span className="flex w-full items-start gap-2">
         <span
           className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${statusColour(
@@ -223,6 +239,7 @@ function GroupRow({
             {perWeek}
             <span className="text-steel">/{target || "—"}</span>
           </span>
+        </span>
         </span>
       </summary>
 

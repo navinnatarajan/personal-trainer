@@ -256,7 +256,10 @@ function WeekNote({ text }: { text: string | null }) {
 
   return (
     <details className="group rounded-[16px] border border-line bg-card">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3">
+      {/* Same iOS fix as the Review rows: a summary with `display: flex` does not toggle
+          on a phone, so the flex row is a child and the summary keeps its own display. */}
+      <summary className="disclosure px-3.5 py-3">
+        <span className="flex items-center gap-2">
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-moss">
           Why this week looks like this
         </span>
@@ -265,6 +268,7 @@ function WeekNote({ text }: { text: string | null }) {
         </span>
         <span className="ml-auto hidden font-mono text-[10px] text-steel group-open:inline">
           Hide
+        </span>
         </span>
       </summary>
       <div className="flex flex-col gap-2.5 px-3.5 pb-3.5">

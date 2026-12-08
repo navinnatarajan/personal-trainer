@@ -1579,3 +1579,39 @@ Four decisions inside it:
 
 `Spark` moved to `components/spark.tsx` so the server rows and the client leaf can share
 one chart rather than growing two.
+
+## A summary with `display: flex` does not open on iOS
+
+**2026-12-08** — Reported as "it works on laptop but the click doesn't work on mobile".
+
+Both `<summary>` elements in the app carried Tailwind's `flex`, because the row needed to
+lay its contents out. On desktop that is fine. **On iOS Safari, changing a summary's
+`display` away from its default `list-item` removes the native click-to-toggle behaviour
+entirely** — so the Review rows expanded on a laptop and did nothing at all on the device
+this app is built for.
+
+The fix is to leave `display` alone and lay the contents out in a child element. The marker
+then has to be hidden in three places rather than one: `list-style: none` covers Chrome and
+Firefox, `::marker` covers the standard, and Safari draws its own
+`::-webkit-details-marker`. That lives in one `summary.disclosure` rule in `globals.css`
+rather than being rediscovered per component — the Lift screen's week note had the identical
+bug and was fixed by the same rule.
+
+**This is the kind of defect no test here could have caught**, and that is the part worth
+recording. The markup was valid, the component rendered, every assertion passed, and a
+desktop browser behaved correctly. So the test now asserts the *cause* rather than the
+effect: no summary may carry a display-changing class, and every summary must use the shared
+reset. Checking a property that cannot be observed in the test environment is the only
+defence available.
+
+## One group open at a time, with no state
+
+**2026-12-08** — Asked for alongside the mobile fix. Each row's `<details>` now carries
+`name="muscle-group"`, which is the HTML exclusive-accordion feature: opening one closes
+the rest, natively.
+
+Chosen over lifting state into a client component because that would have made the whole
+table interactive to coordinate something the platform already does — and Review was
+deliberately moved back to server rendering two commits ago. Where a browser lacks support
+the fallback is several rows open at once, which is exactly the previous behaviour:
+degraded, not broken.

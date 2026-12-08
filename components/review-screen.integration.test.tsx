@@ -125,6 +125,10 @@ beforeAll(async () => {
   // Printed so a human can read what the screen actually says, which is the half of this
   // that no assertion covers.
   console.log("\n===== Review, as rendered from live data =====\n" + text.join("\n"));
+  console.log("\n===== disclosure markup =====");
+  for (const t of (html.match(/<details[^>]*>|<summary[^>]*>/g) ?? []).slice(0, 4)) {
+    console.log("  " + t);
+  }
 });
 
 describe("the three strength cards", () => {
@@ -239,6 +243,39 @@ describe("a group row opens onto its lifts", () => {
       // A chevron on a row that opens to nothing is a worse lie than no affordance.
       expect(row, g.group).not.toContain("▾");
     }
+  });
+});
+
+/**
+ * The two properties that were wrong in ways a laptop cannot show.
+ *
+ * The rows expanded fine on desktop and did nothing at all on a phone, because the summary
+ * carried Tailwind's `flex` — and iOS Safari stops toggling a details whose summary has
+ * its `display` changed. Nothing in a test or a desktop browser would have caught it.
+ */
+describe("the disclosure works on a phone", () => {
+  const summaries = () => html.match(/<summary[^>]*>/g) ?? [];
+
+  it("never changes a summary's display", () => {
+    expect(summaries().length).toBeGreaterThan(0);
+    for (const tag of summaries()) {
+      // `flex`, `block`, `grid`, `inline-flex` — any of them breaks the toggle on iOS.
+      expect(tag).not.toMatch(/\bclass="[^"]*\b(flex|grid|block|inline-flex|contents)\b/);
+    }
+  });
+
+  it("uses the shared reset that hides the marker in every engine", () => {
+    for (const tag of summaries()) {
+      expect(tag).toContain("disclosure");
+    }
+  });
+
+  it("makes the group rows an exclusive accordion", () => {
+    const details = html.match(/<details[^>]*>/g) ?? [];
+    const named = details.filter((d) => d.includes('name="muscle-group"'));
+    // One per group row that can open; opening one closes the others, natively.
+    expect(named.length).toBeGreaterThan(1);
+    expect(named.length).toBe(details.length);
   });
 });
 

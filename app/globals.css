@@ -95,3 +95,28 @@ body {
   outline-offset: 2px;
   border-radius: 6px;
 }
+
+/*
+ * Disclosure summaries that actually open on a phone.
+ *
+ * Both `<summary>` elements in the app carried Tailwind's `flex`, which sets
+ * `display: flex`. On desktop that is fine. On iOS Safari, changing a summary's `display`
+ * away from its default `list-item` removes the native click-to-toggle behaviour — so the
+ * row expanded on a laptop and did nothing at all on a phone, which is the device this
+ * app is built for.
+ *
+ * The fix is to leave `display` alone and lay the contents out in a child element. The
+ * marker then has to be hidden explicitly in three places, because `list-style: none`
+ * handles Chrome and Firefox and does nothing for Safari, which draws its own
+ * `::-webkit-details-marker`.
+ */
+summary.disclosure {
+  cursor: pointer;
+  list-style: none;
+}
+summary.disclosure::marker {
+  content: "";
+}
+summary.disclosure::-webkit-details-marker {
+  display: none;
+}
