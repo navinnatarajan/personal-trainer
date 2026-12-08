@@ -78,6 +78,14 @@ export interface SimpleResult {
 export async function logNutrition(args: {
   protein?: "hit" | "solid" | "low" | "missed" | null;
   calories?: "under" | "on_target" | "over" | null;
+  /**
+   * The day being logged. Defaults to the user's today.
+   *
+   * It used to be today and only today, which made the Lift screen's day strip a lie: the
+   * nutrition row stayed on today's values whatever day was selected, and a tap meant for
+   * Saturday was written to Tuesday.
+   */
+  date?: string;
 }): Promise<SimpleResult> {
   const user = await getUser();
   if (!user) return { ok: false, error: "You are not signed in." };
@@ -88,7 +96,17 @@ export async function logNutrition(args: {
     .select("timezone")
     .eq("id", user.id)
     .maybeSingle();
-  const date = todayInTimezone(profile?.timezone ?? "UTC");
+  const today = todayInTimezone(profile?.timezone ?? "UTC");
+
+  const date = args.date ?? today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { ok: false, error: "That is not a date." };
+  }
+  // Checked on the server, not only hidden in the UI: a Server Function is reachable by
+  // direct POST, and there is no such thing as what you ate tomorrow.
+  if (date > today) {
+    return { ok: false, error: "That day has not happened yet." };
+  }
 
   // Only the field that was tapped is written, so tapping protein does not erase a
   // calorie answer given earlier in the day.
@@ -123,6 +141,9 @@ export async function logActivity(args: {
 }): Promise<SimpleResult> {
   const name = args.name.trim();
   if (!name) return { ok: false, error: "Give it a name." };
+  if (args.date && !/^\d{4}-\d{2}-\d{2}$/.test(args.date)) {
+    return { ok: false, error: "That is not a date." };
+  }
   if (args.minutes !== null && (args.minutes < 1 || args.minutes > 600)) {
     return { ok: false, error: "Minutes should be between 1 and 600." };
   }
@@ -137,11 +158,17 @@ export async function logActivity(args: {
     .eq("id", user.id)
     .maybeSingle();
 
+  const today = todayInTimezone(profile?.timezone ?? "UTC");
+  const date = args.date ?? today;
+  if (date > today) {
+    return { ok: false, error: "That day has not happened yet." };
+  }
+
   const { error } = await supabase.from("activity_log").insert({
     user_id: user.id,
     // Defaults to today in the user's timezone; an explicit date lets a missed day be
     // filled in afterwards.
-    date: args.date ?? todayInTimezone(profile?.timezone ?? "UTC"),
+    date,
     kind: args.kind,
     name,
     minutes: args.minutes,

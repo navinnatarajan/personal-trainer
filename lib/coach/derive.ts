@@ -9,6 +9,7 @@
  * behaviour is what the logs say, and the gap between them is the useful information.
  */
 
+import { sessionMs } from "../session/duration";
 import type {
   DatedStatement,
   MeasuredState,
@@ -101,14 +102,13 @@ export function deriveObservedBehaviour(
     .sort((a, b) => b.planned - a.planned);
 
   // Median, not mean: one four-hour Saturday should not move the typical session.
+  //
+  // Precedence lives in lib/session/duration.ts because three readers disagreed about it.
+  // This one preferred the timer and fell back to a reported duration, which is backwards:
+  // a session logged hours after it happened has a real timer value of a few seconds, so
+  // the fallback never fired and the median was dragged towards zero.
   const durations = completed
-    .map((s) =>
-      typeof s.activeMs === "number" && s.activeMs > 0
-        ? s.activeMs
-        : typeof s.reportedDurationMin === "number" && s.reportedDurationMin > 0
-          ? s.reportedDurationMin * 60_000
-          : null,
-    )
+    .map((s) => sessionMs(s))
     .filter((ms): ms is number => ms !== null)
     .sort((a, b) => a - b);
   const medianSessionMin =

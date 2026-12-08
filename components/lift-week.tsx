@@ -68,7 +68,26 @@ export function LiftWeek({
   /** Null when the check-in day is not in this week. */
   checkin: { label: string; sub: string; due: boolean } | null;
   weight: { todayLbs: number | null; previousLbs: number | null; previousDate: string | null };
-  daily: React.ComponentProps<typeof DailyLog>;
+  /**
+   * Everything the daily log needs, keyed by date.
+   *
+   * Keyed rather than pre-selected because the selection lives in this component: the
+   * previous version was handed today's values once, so changing the day changed the
+   * session card and left the nutrition row showing today.
+   */
+  daily: Omit<
+    React.ComponentProps<typeof DailyLog>,
+    "protein" | "calories" | "activities" | "date" | "todayIso" | "editable"
+  > & {
+    byDate: Record<
+      string,
+      {
+        protein: React.ComponentProps<typeof DailyLog>["protein"];
+        calories: React.ComponentProps<typeof DailyLog>["calories"];
+        activities: React.ComponentProps<typeof DailyLog>["activities"];
+      }
+    >;
+  };
 }) {
   const [selected, setSelected] = useState(() => defaultSelection(week, today));
   const cell = week.find((c) => c.date === selected) ?? week[0];
@@ -158,18 +177,40 @@ export function LiftWeek({
 
       <WeekNote text={weekNote} />
 
-      <WeightInput
-        todayLbs={weight.todayLbs}
-        previousLbs={weight.previousLbs}
-        previousDate={weight.previousDate}
-      />
+      {/*
+        Weight only on today, deliberately.
+        
+        It is one number asked for once a day — a morning weigh-in — and `logWeight` has no
+        date to write to. Showing "today's weight" under Saturday's card would be a control
+        that lies about what it does, so it is absent instead.
+      */}
+      {cell.isToday && (
+        <WeightInput
+          todayLbs={weight.todayLbs}
+          previousLbs={weight.previousLbs}
+          previousDate={weight.previousDate}
+        />
+      )}
 
       {/*
-        Protein, calories and anything physical. Below the session and the weight because
-        it is the thing you do after training rather than before it, and present on a rest
-        day too — which is the day there would otherwise be nothing here at all.
+        Protein, calories and anything physical, for the day that is selected.
+
+        `key` is what makes it follow the selection: the component seeds its buttons from
+        its props on mount, so without a new key React keeps the previous day's state and
+        the row silently reports the wrong day.
       */}
-      <DailyLog {...daily} />
+      <DailyLog
+        key={cell.date}
+        proteinTarget={daily.proteinTarget}
+        calorieTarget={daily.calorieTarget}
+        dayType={daily.dayType}
+        date={cell.date}
+        todayIso={today}
+        editable={cell.date <= today}
+        protein={daily.byDate[cell.date]?.protein ?? null}
+        calories={daily.byDate[cell.date]?.calories ?? null}
+        activities={daily.byDate[cell.date]?.activities ?? []}
+      />
 
       {groups.map((g) => (
         <div key={g.label} className="flex flex-col gap-1.5">

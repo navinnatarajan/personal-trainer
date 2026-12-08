@@ -7,6 +7,7 @@ import {
   summariseMuscleGroups,
 } from "@/lib/coach/muscle-balance";
 import { deriveConsistency, performedSessionGroups } from "@/lib/lift/review";
+import { sessionMinutes } from "@/lib/session/duration";
 import { groupFrequency } from "@/lib/coach/principles";
 import { bmrKcal, calorieTarget, proteinTargetG } from "@/lib/nutrition/buckets";
 import { ReviewScreen } from "@/components/review-screen";
@@ -46,7 +47,7 @@ export default async function ReviewPage() {
     supabase.from("exercises").select("id, name, muscle_group, preference").eq("user_id", user.id),
     supabase
       .from("sessions")
-      .select("date, data_quality, status, active_ms, set_logs(id)")
+      .select("date, data_quality, status, active_ms, reported_duration_min, set_logs(id)")
       .eq("user_id", user.id)
       .eq("status", "completed")
       .order("date"),
@@ -147,7 +148,10 @@ export default async function ReviewPage() {
   const sessions = ((sessRes.data ?? []) as any[]).map((r) => ({
     date: r.date as string,
     attendanceOnly: r.data_quality === "attendance_only",
-    minutes: r.active_ms ? Math.round(Number(r.active_ms) / 60_000) : null,
+    minutes: sessionMinutes({
+      activeMs: r.active_ms,
+      reportedDurationMin: r.reported_duration_min ?? null,
+    }),
   }));
 
   const plannedByWeek: Record<string, number> = {};

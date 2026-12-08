@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { logActivity, logNutrition } from "@/app/actions";
@@ -27,6 +28,9 @@ export function DailyLog({
   protein,
   calories,
   activities,
+  date,
+  todayIso,
+  editable,
 }: {
   proteinTarget: number | null;
   calorieTarget: number | null;
@@ -35,7 +39,29 @@ export function DailyLog({
   protein: ProteinBucket | null;
   calories: CalorieBucket | null;
   activities: Array<{ kind: string; name: string; minutes: number | null }>;
+  /** The day being logged. Taps write to this date, not to today. */
+  date: string;
+  /** The user's today, so the block can say when it is showing another day. */
+  todayIso: string;
+  /** False for a future day: there is no such thing as what you ate tomorrow. */
+  editable: boolean;
 }) {
+  const router = useRouter();
+  const isToday = date === todayIso;
+  const dayLabel = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  /*
+   * Seeded from the props, and the component is remounted when the date changes.
+   *
+   * `useState(protein)` reads the prop once, on mount — so selecting a different day left
+   * the previous day's buckets showing, and there was no way for a new prop to replace
+   * them. The caller passes `key={date}`, which is React's answer to "this is a different
+   * thing now" and is why there is no effect here syncing state to props.
+   */
   const [p, setP] = useState(protein);
   const [c, setC] = useState(calories);
   const [err, setErr] = useState<string | null>(null);
@@ -47,8 +73,15 @@ export function DailyLog({
     setP(next);
     setErr(null);
     start(async () => {
-      const res = await logNutrition({ protein: next });
-      if (!res.ok) setErr(res.error ?? "That did not save.");
+      const res = await logNutrition({ protein: next, date });
+      if (!res.ok) {
+        // Put the button back: leaving it selected would claim something was saved that
+        // was not, and this is a screen people trust to be a record.
+        setP(p);
+        setErr(res.error ?? "That did not save.");
+        return;
+      }
+      router.refresh();
     });
   }
 
@@ -57,13 +90,44 @@ export function DailyLog({
     setC(next);
     setErr(null);
     start(async () => {
-      const res = await logNutrition({ calories: next });
-      if (!res.ok) setErr(res.error ?? "That did not save.");
+      const res = await logNutrition({ calories: next, date });
+      if (!res.ok) {
+        setC(c);
+        setErr(res.error ?? "That did not save.");
+        return;
+      }
+      router.refresh();
     });
+  }
+
+  // A future day cannot be logged, and offering controls that the server will refuse is
+  // worse than not offering them.
+  if (!editable) {
+    return (
+      <div className="flex flex-col gap-1 rounded-[16px] border border-line bg-card px-4 py-3.5">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-steel">
+          Protein, calories and activity
+        </span>
+        <span className="text-[12.5px] leading-relaxed text-muted">
+          Logged on the day. Nothing to record for a day that has not happened yet.
+        </span>
+      </div>
+    );
   }
 
   return (
     <div className="flex flex-col gap-2.5 rounded-[16px] border border-line bg-card px-4 py-3.5">
+      {/*
+        Named, because this block follows the day strip now. Without the date on it, a row
+        of selected buckets is indistinguishable from today's whichever day is open — which
+        is exactly how the previous version misled.
+      */}
+      {!isToday && (
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-clay">
+          Logging {dayLabel}
+        </span>
+      )}
+
       {proteinTarget !== null && (
         <>
           <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-steel">
@@ -150,7 +214,14 @@ export function DailyLog({
 
       {showActivity ? (
         <ActivityForm
-          onDone={() => setShowActivity(false)}
+          date={date}
+          onDone={() => {
+            setShowActivity(false);
+            // The fix for "the activity disappears". It saved correctly every time; the
+            // screen simply never re-read the server, so the new row was invisible until
+            // a manual reload.
+            router.refresh();
+          }}
           onError={setErr}
         />
       ) : (
@@ -187,9 +258,11 @@ const KINDS = [
  * a recurring schedule and nobody ever filled it in.
  */
 function ActivityForm({
+  date,
   onDone,
   onError,
 }: {
+  date: string;
   onDone: () => void;
   onError: (e: string | null) => void;
 }) {
@@ -207,6 +280,7 @@ function ActivityForm({
     }
     start(async () => {
       const res = await logActivity({
+        date,
         kind,
         // Defaults to the kind's own label, so PT needs no typing at all — which is the
         // whole point of making it the easy case.

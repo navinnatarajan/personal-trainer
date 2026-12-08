@@ -1448,3 +1448,62 @@ addresses exist.
 The account is created **un-onboarded and with no exercises**, which is the point: going
 through onboarding is the path being tested, and it is the path that seeds the library. The
 password is generated rather than chosen, so it never reaches a shell history or a commit.
+
+## A reported duration beats the timer
+
+**2026-12-07** — Monday's session was performed in the morning and ticked off in the
+evening, so the timer measured the *logging*: `active_ms` 27,332 — 27 seconds — against a
+real session of 41 minutes.
+
+Three readers computed duration separately and none handled it. The Lift and Review screens
+read `active_ms` alone. The coach's derivation preferred `active_ms` and fell back to
+`reported_duration_min`, which never fired here because `active_ms` was present and wrong.
+
+`lib/session/duration.ts` now owns the rule, and the precedence is **inverted**: a reported
+duration always wins. It is only ever set deliberately, by someone correcting the record,
+and a correction that loses to the thing it is correcting is not a correction. The timer is
+the fallback for the ordinary case where nobody had to say anything.
+
+Two smaller calls inside it. A timer value under thirty seconds returns **null**, not zero —
+"0 min" on screen reads as a broken number where null reads as unknown, which is true. And
+`active_ms` is never overwritten to force the right answer: it is generated from
+`started_at` and `ended_at`, so moving `ended_at` forty-one minutes later would claim the
+session ran until a time it did not. Two different facts, kept separately — the same
+reasoning as the original `reported_duration_min` decision for imported history.
+
+Monday is now 41 minutes, with its timestamps untouched.
+
+## The daily log followed the screen, not the day
+
+**2026-12-07** — Three bugs reported together, all in the same block, and they had three
+different causes.
+
+**The activity vanished after saving.** It saved every time — `cardio / Interval run / 20
+min` was in the database throughout. `onDone()` only closed the form; nothing re-read the
+server, so the new row was invisible until a manual reload. The taps now call
+`router.refresh()`, and a failed tap puts the button back rather than leaving it selected,
+because a screen people trust as a record must not claim a save that did not happen.
+
+**Protein and calories stayed selected when the day changed.** `useState(protein)` reads
+its prop once, on mount — so no new prop could ever replace it. The caller now passes
+`key={date}`, which is React's own way of saying "this is a different thing now", and is
+why there is no effect in there syncing state to props.
+
+**Every day showed today's data.** The queries were `eq("date", today)`, so the day strip
+was a lie: selecting Saturday showed today's protein, and a tap meant for Saturday was
+written to today. Nutrition and activity are fetched by date range like the plan and the
+sessions, and the screen hands the selected day's slice down.
+
+Three consequences worth stating:
+
+- **The logging actions take a date**, and refuse a future one on the server — a Server
+  Function is reachable by direct POST, and there is no such thing as what you ate
+  tomorrow. A future day renders as read-only rather than offering controls the server will
+  reject.
+- **The block names the day when it is not today.** A row of selected buckets is
+  indistinguishable from today's whichever day is open, which is exactly how the old
+  version misled.
+- **Weight stays pinned to today, and now only appears on today.** It is one number asked
+  for once a day and `logWeight` has no date to write to. Showing "today's weight" under
+  Saturday's card would be a control that lies about what it does, so it is absent instead.
+  Back-filling a weigh-in is a separate feature, not a side effect of this fix.

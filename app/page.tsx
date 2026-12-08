@@ -7,6 +7,7 @@ import { TabBar } from "@/components/tab-bar";
 import { LiftWeek } from "@/components/lift-week";
 import { addDays, buildWeek, isoDow, mondayOf } from "@/lib/lift/week";
 import { checkinState } from "@/lib/lift/checkin";
+import { sessionMinutes } from "@/lib/session/duration";
 
 const DOW_SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 import { bmrKcal, calorieTarget, proteinTargetG, type CalorieBucket, type ProteinBucket } from "@/lib/nutrition/buckets";
@@ -123,7 +124,7 @@ export default async function HomePage() {
     supabase
       .from("sessions")
       .select(
-        "date, session_name, status, data_quality, representative, active_ms, " +
+        "date, session_name, status, data_quality, representative, active_ms, reported_duration_min, " +
           "planned_session_id, set_logs(id)",
       )
       .eq("user_id", user.id)
@@ -137,17 +138,26 @@ export default async function HomePage() {
       .not("weight_lbs", "is", null)
       .order("date", { ascending: false })
       .limit(2),
+    /*
+     * The whole week, not just today.
+     *
+     * These were `eq("date", today)`, which made the day strip a lie: selecting Saturday
+     * still showed today's protein and today's activities, and a tap meant for Saturday
+     * was written to today. Fetched by range like the plan and the sessions are.
+     */
     supabase
       .from("nutrition_daily")
-      .select("protein_bucket, calorie_bucket")
+      .select("date, protein_bucket, calorie_bucket")
       .eq("user_id", user.id)
-      .eq("date", today)
-      .maybeSingle(),
+      .gte("date", monday)
+      .lte("date", sunday),
     supabase
       .from("activity_log")
-      .select("kind, name, minutes")
+      .select("id, date, kind, name, minutes")
       .eq("user_id", user.id)
-      .eq("date", today),
+      .gte("date", monday)
+      .lte("date", sunday)
+      .order("date"),
   ]);
 
   // Thrown rather than ignored. A silently empty week shows a planned session as absent,
@@ -157,7 +167,8 @@ export default async function HomePage() {
     ["the week's plan", plannedRes],
     ["your sessions", actualRes],
     ["your weight log", weightRes],
-    ["today's activity", activityRes],
+    ["the week's activity", activityRes],
+    ["the week's nutrition", nutritionRes],
   ] as const) {
     if (res.error) {
       throw new Error(`Could not load ${what}: ${res.error.message}. Reload and try again.`);
@@ -203,7 +214,10 @@ export default async function HomePage() {
     name: (r.session_name ?? "Session") as string,
     status: r.status as string,
     sets: (r.set_logs?.length ?? 0) as number,
-    minutes: r.active_ms ? Math.round(Number(r.active_ms) / 60_000) : null,
+    minutes: sessionMinutes({
+      activeMs: r.active_ms,
+      reportedDurationMin: r.reported_duration_min ?? null,
+    }),
     attendanceOnly: r.data_quality === "attendance_only",
     unplanned: !r.planned_session_id,
     representative: (r.representative ?? true) as boolean,
@@ -233,7 +247,9 @@ export default async function HomePage() {
     todayCell?.actual && todayCell.actual.sets > 0
       ? "gym"
       : /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-        ((activityRes.data ?? []) as any[]).some((a) => a.kind === "sport")
+        ((activityRes.data ?? []) as any[]).some(
+            (a) => a.kind === "sport" && a.date === today,
+          )
         ? "sport"
         : "rest";
 
@@ -285,6 +301,35 @@ export default async function HomePage() {
         due: false,
       };
 
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const dailyByDate: Record<
+    string,
+    {
+      protein: ProteinBucket | null;
+      calories: CalorieBucket | null;
+      activities: Array<{ kind: string; name: string; minutes: number | null }>;
+    }
+  > = {};
+  for (const c of week) {
+    dailyByDate[c.date] = { protein: null, calories: null, activities: [] };
+  }
+  for (const n of (nutritionRes.data ?? []) as any[]) {
+    const slot = dailyByDate[n.date as string];
+    if (!slot) continue;
+    slot.protein = (n.protein_bucket ?? null) as ProteinBucket | null;
+    slot.calories = (n.calorie_bucket ?? null) as CalorieBucket | null;
+  }
+  for (const a of (activityRes.data ?? []) as any[]) {
+    const slot = dailyByDate[a.date as string];
+    if (!slot) continue;
+    slot.activities.push({
+      kind: a.kind as string,
+      name: a.name as string,
+      minutes: (a.minutes ?? null) as number | null,
+    });
+  }
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+
   return (
     <>
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-6 pt-6">
@@ -304,14 +349,9 @@ export default async function HomePage() {
             proteinTarget: proteinTargetG(weightRows[0]?.lbs ?? null),
             calorieTarget: calTarget?.target ?? null,
             dayType,
-            protein: (nutritionRes.data?.protein_bucket ?? null) as ProteinBucket | null,
-            calories: (nutritionRes.data?.calorie_bucket ?? null) as CalorieBucket | null,
-            /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-            activities: ((activityRes.data ?? []) as any[]).map((a) => ({
-              kind: a.kind as string,
-              name: a.name as string,
-              minutes: (a.minutes ?? null) as number | null,
-            })),
+            // Keyed by date so the screen can show the day that is selected rather than
+            // always today — which is what it did, making the day strip a lie.
+            byDate: dailyByDate,
           }}
         />
       </main>
